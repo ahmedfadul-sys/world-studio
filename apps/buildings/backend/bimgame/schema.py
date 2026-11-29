@@ -453,6 +453,50 @@ class Template(BaseModel):
         return self
 
 
+class PlotLine(BaseModel):
+    """خط في مخطط المدينة: axis=x خط رأسي عند x=pos، axis=y خط أفقي عند y=pos (م، إحداثيات محلية مركزها (0,0)). kind=street يُحوَّل إلى طريق."""
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(default_factory=lambda: new_id("pl"), max_length=60)
+    axis: Literal["x", "y"]
+    pos: float = Field(ge=-50000, le=50000)
+    kind: Literal["line", "street"] = "line"
+    width_m: float = Field(default=8.0, gt=0, le=100)
+    sidewalk_m: float = Field(default=2.0, ge=0, le=20)
+
+
+class PlotSpec(BaseModel):
+    """خصائص قطعة: mode=auto يبني المبنى من هذه القيم، manual = ترك القطعة فارغة لرسم الجدران يدوياً، none = لا شيء."""
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["none", "auto", "manual"] = "none"
+    wall_height_m: float = Field(default=3.2, ge=1.8, le=20)
+    floors: int = Field(default=1, ge=1, le=40)
+    setback_m: float = Field(default=1.5, ge=0, le=100)
+    wall_thickness_m: float = Field(default=0.2, ge=0.05, le=2)
+    columns: bool = False
+    column_spacing_m: float = Field(default=5.5, ge=1, le=50)
+    column_size_m: float = Field(default=0.3, ge=0.1, le=2)
+    roof: Literal["none", "flat", "gable", "hip", "dome"] = "flat"
+    name: str = Field(default="", max_length=60)
+
+
+class CityPlan(BaseModel):
+    """مخطط المدينة: حدود الموقع + خطوط تقسيم (تُنشأ بفاصل رأسي/أفقي ثم تُعدَّل) + خصائص كل قطعة (مفتاحها حدودها بالمتر)."""
+    model_config = ConfigDict(extra="forbid")
+
+    bounds_shape: Literal["circle", "rect"] = "circle"
+    bounds_w_m: float = Field(default=180.0, gt=0, le=20000)      # قطر الدائرة، أو عرض المستطيل
+    bounds_l_m: float = Field(default=150.0, gt=0, le=20000)      # طول المستطيل
+    bounds_rot_deg: float = Field(default=0.0, ge=-360, le=360)
+    spacing_x_m: float = Field(default=25.0, gt=0, le=5000)       # الفاصل بين الخطوط الرأسية
+    spacing_y_m: float = Field(default=20.0, gt=0, le=5000)       # الفاصل بين الخطوط الأفقية
+    offset_x_m: float = Field(default=0.0, ge=-5000, le=5000)
+    offset_y_m: float = Field(default=0.0, ge=-5000, le=5000)
+    lines: list[PlotLine] = Field(default_factory=list, max_length=600)
+    plots: dict[str, PlotSpec] = Field(default_factory=dict, max_length=3000)
+
+
 class SiteLink(BaseModel):
     """Where this project is placed in a TerrainForge world (set when opened from a terrain 'site'). Footprint is local: centre = (0, 0), X east, Y north, metres."""
     model_config = ConfigDict(extra="forbid")
@@ -478,6 +522,7 @@ class Project(BaseModel):
     updated_at: str = Field(default_factory=utcnow)
     meta: Meta = Field(default_factory=Meta)
     site: SiteLink | None = None
+    city_plan: CityPlan | None = None
     units: Units = Field(default_factory=Units)
     editor: EditorSettings = Field(default_factory=EditorSettings)
     levels: list[Level] = Field(default_factory=list)
