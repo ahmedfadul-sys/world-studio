@@ -42,7 +42,7 @@ export default function LightingPanel({ project, set }: { project: Project; set:
   return (
     <section data-tab="look">
       <h2>الإضاءة والسماء (HDRI)</h2>
-      <p className="hint">سماء حقيقية من Poly Haven (CC0) تُضيء العالم وتنعكس عليه، والشمس والظل يتبعان موضع الشمس فيها تلقائياً. تظهر في المعاينة ثلاثية الأبعاد وتُصدَّر جاهزة إلى Godot 4.7.</p>
+      <p className="hint">سماء حقيقية من Poly Haven (CC0) تُضيء العالم وتنعكس عليه، والشمس والظل يتبعان موضع الشمس فيها تلقائياً. تظهر في المعاينة ثلاثية الأبعاد وتُدمج في مجلد التصدير لتنسخه إلى لعبتك في Godot 4.7.</p>
       <Row>
         <input dir="ltr" style={{ minWidth: 0, flex: 1 }} placeholder="sunset, forest, overcast, desert…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} aria-label="بحث عن سماء" />
         <button onClick={search} disabled={busy === "search"}>{busy === "search" ? "…" : "بحث"}</button>

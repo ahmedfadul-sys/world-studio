@@ -79,7 +79,6 @@ def tscn(name: str, size_x: float, size_z: float, zmid: float, markers: list | N
 
 [ext_resource type="PackedScene" path="res://{ROOT}/{name}/terrain.glb" id="1_terrain"]
 [ext_resource type="Script" path="res://{ROOT}/{name}/level.gd" id="2_script"]
-[ext_resource type="Script" path="res://{ROOT}/fly_camera.gd" id="3_fly"]
 {parts["ext"]}
 
 {parts["sub"]}
@@ -94,12 +93,6 @@ metadata/size_m = Vector2({size_x:.3f}, {size_z:.3f})
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("env")
-
-[node name="FlyCam" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, {cx:.1f}, {zmid + max(size_x, size_z) * 0.03 + 30:.1f}, {cz:.1f})
-far = {max(4000.0, (size_max or max(size_x, size_z)) * 1.6):.0f}
-current = true
-script = ExtResource("3_fly")
 
 [node name="Markers" type="Node3D" parent="."]
 
@@ -157,15 +150,18 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
                     "z_min_m": zmin, "z_max_m": zmax, "enemy_spawns": sum(m["kind"] == "enemy" for m in mk), "bosses": sum(m["kind"] == "boss" for m in mk), "vertices": rep["vertices"], "triangles": rep["triangles"]}
             z.writestr(f"{ROOT}/{folder}/level.json", json.dumps(info, ensure_ascii=False, indent=2))
             meta.append(info)
-        z.writestr("project.godot", godotenv.project_godot(project.lighting.quality, f"res://{ROOT}/{level_folder(0)}/{level_folder(0)}.tscn"))
-        z.writestr(f"{ROOT}/fly_camera.gd", godotenv.FLY_GD)
+        # لا project.godot ولا كاميرا نشطة: المجلد يُدمج في لعبتك مباشرة. كاميرا الطيران اختيارية للمعاينة فقط.
+        z.writestr(f"{ROOT}/tools/fly_camera.gd", godotenv.FLY_GD)
+        z.writestr(f"{ROOT}/tools/FlyCam.tscn", godotenv.FLY_TSCN.replace("{ROOT}", ROOT))
         if lt["file"] is not None:
             z.writestr(f"{ROOT}/sky/{lt['file'].name}", lt["file"].read_bytes())
-            z.writestr("CREDITS.txt", "SKY CREDITS (CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/)\n\n"
+            z.writestr(f"{ROOT}/CREDITS.txt", "SKY CREDITS (CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/)\n\n"
                        f"- {lt['hdri']['name']} [polyhaven/{lt['hdri']['id']}] — {lt['hdri']['source_url']} — {', '.join(lt['hdri']['authors']) or 'n/a'}\n{hdri_mod.CREDIT}\n")
         z.writestr(f"{ROOT}/world_levels.json", json.dumps({"world_size_m": [project.world.size_x_m, project.world.size_y_m], "levels": meta}, ensure_ascii=False, indent=2))
-        z.writestr(f"{ROOT}/README.txt", "فكّ الضغط ثم افتح هذا المجلد في Godot 4.7 (Import) وشغّل (F5): المشروع جاهز بإضاءته وجودته.\n"
-                   "للتحكم بالكاميرا: زر الفأرة الأيمن + WASD، Q/E للارتفاع، Shift أسرع. (أو انسخ مجلد World_Game إلى مشروعك الخاص.)\n"
+        z.writestr(f"{ROOT}/README.txt", "الدمج في لعبتك: انسخ مجلد World_Game إلى مشروع Godot الخاص بك (بجوار project.godot) ثم افتح LevelN/LevelN.tscn أو أنشئه (Instance) داخل مشاهدك.\n"
+                   "المرحلة تحمل شمسها وبيئتها (WorldEnvironment) وسماءها؛ إن كان في لعبتك بيئة/شمس خاصة فاحذف العقدتين Sun وWorldEnvironment من المرحلة.\n"
+                   "لا كاميرا فيها ولا لاعب: استعمل لاعبك، أو للمعاينة فقط اسحب tools/FlyCam.tscn إلى المشهد (زر الفأرة الأيمن + WASD).\n"
+                   f"جودة التصدير: {project.lighting.quality}. للمطابقة ضبط المشروع (إعدادات المشروع ← Rendering): {godotenv.quality_profile(project.lighting.quality)['hint']}\n"
                    + (sky_note + "\n" if sky_note else "") +
                    "كل مرحلة تبدأ من (0,0,0): X شرقاً و -Z شمالاً. موضعها في العالم الواحد في world_levels.json.\n")
     return {"levels": meta, "quality": project.lighting.quality, "sky": lt["hdri"]["id"] if lt["hdri"] else None, "note": sky_note or None}

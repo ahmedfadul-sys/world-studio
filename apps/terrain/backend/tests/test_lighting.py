@@ -97,13 +97,13 @@ def test_scene_parts_with_and_without_sky(env, monkeypatch):
     assert "fog_enabled" not in low["sub"] and "ssao" not in low["sub"]
 
 
-def test_project_godot_profiles():
-    for q, r in (("low", "gl_compatibility"), ("medium", "mobile"), ("high", "forward_plus")):
-        t = godotenv.project_godot(q, "res://World_Game/Level1/Level1.tscn")
-        assert f'renderer/rendering_method="{r}"' in t and 'config/features=PackedStringArray("4.7"' in t and "run/main_scene" in t
+def test_profiles_have_hints_and_no_project_file():
+    for q in ("low", "medium", "high"):
+        assert godotenv.quality_profile(q)["hint"]
+    assert not hasattr(godotenv, "project_godot")
 
 
-def test_levels_zip_is_a_ready_godot_project(env, monkeypatch, tmp_path):
+def test_levels_zip_merges_into_existing_game(env, monkeypatch, tmp_path):
     from app import levels as L
     from app.schemas import Level
     patch_net(monkeypatch, fake_hdr(0.25, 0.2)); hdri.fetch("sky1", "1k")
@@ -113,10 +113,11 @@ def test_levels_zip_is_a_ready_godot_project(env, monkeypatch, tmp_path):
     out = tmp_path / "w.zip"
     r = L.export_levels(p, str(out), 65, 256)
     z = zipfile.ZipFile(out); names = set(z.namelist())
-    assert {"project.godot", "CREDITS.txt", "World_Game/fly_camera.gd", "World_Game/sky/sky1_1k.hdr"} <= names
+    assert "project.godot" not in names and "CREDITS.txt" not in names
+    assert {"World_Game/CREDITS.txt", "World_Game/tools/fly_camera.gd", "World_Game/tools/FlyCam.tscn", "World_Game/sky/sky1_1k.hdr"} <= names
     t = z.read("World_Game/Level1/Level1.tscn").decode()
-    assert "PanoramaSkyMaterial" in t and 'res://World_Game/sky/sky1_1k.hdr' in t and "tonemap_mode = 4" in t and 'name="FlyCam"' in t and 'name="Sun"' in t
-    assert 'run/main_scene="res://World_Game/Level1/Level1.tscn"' in z.read("project.godot").decode()
+    assert "PanoramaSkyMaterial" in t and 'res://World_Game/sky/sky1_1k.hdr' in t and "tonemap_mode = 4" in t and 'name="FlyCam"' not in t and "Camera3D" not in t and 'name="Sun"' in t
+    assert "FlyCam" in z.read("World_Game/tools/FlyCam.tscn").decode() and "World_Game/tools/fly_camera.gd" in z.read("World_Game/tools/FlyCam.tscn").decode()
     assert r["quality"] == "medium" and r["sky"] == "sky1" and r["note"] is None
 
 
