@@ -6,7 +6,7 @@ import { makeRoad } from './roads.js'
 
 const r2 = (v) => Math.round(v * 100) / 100
 const r6 = (v) => Math.round(v * 1e6) / 1e6
-export const DEFAULT_SPEC = { mode: 'none', wall_height_m: 3.2, floors: 1, setback_m: 1.5, wall_thickness_m: 0.2, columns: false, column_spacing_m: 5.5, column_size_m: 0.3, roof: 'flat', name: '' }
+export const DEFAULT_SPEC = { mode: 'none', shape: 'rect', wall_height_m: 3.2, floors: 1, setback_m: 1.5, wall_thickness_m: 0.2, columns: false, column_spacing_m: 5.5, column_size_m: 0.3, roof: 'flat', name: '' }
 export const ROOFS = ['flat', 'gable', 'hip', 'dome', 'none']
 
 // ------------------------------------------------------------------ site outline
@@ -198,35 +198,61 @@ export function perimeterPoints(poly, spacing) {
   return out
 }
 
-/** Auto building for one plot. Returns {levels, elements, footprint} or {error}. */
+/** Largest circle around `c` that fits inside the convex polygon (distance to the nearest edge). */
+export function inradiusAt(poly, c) {
+  const P = ccw(poly)
+  let r = Infinity
+  for (let i = 0; i < P.length; i++) {
+    const a = P[i], b = P[(i + 1) % P.length]
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+    r = Math.min(r, ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / L)
+  }
+  return Math.max(0, r)
+}
+const centroidOf = (poly) => [poly.reduce((s, p) => s + p[0], 0) / poly.length, poly.reduce((s, p) => s + p[1], 0) / poly.length]
+const ringPoints = (c, r, n) => Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * Math.PI; return [r6(c[0] + r * Math.cos(a)), r6(c[1] + r * Math.sin(a))] })
+
+/** Auto building for one plot. Returns {levels, elements, footprint} or {error}. Round buildings are always one storey. */
 export function buildPlot(project, cell, spec0) {
   const spec = { ...DEFAULT_SPEC, ...spec0 }
+  const round = spec.shape === 'round'
+  const floors = round ? 1 : spec.floors
   const unit = project.units.name
-  const foot = insetConvex(cell.poly, spec.setback_m)
-  if (foot.length < 3) return { error: 'plot_too_small' }
-  const levels = ensureLevels(project.levels, spec.floors, spec.wall_height_m, unit)
+  const inset = insetConvex(cell.poly, spec.setback_m)
+  if (inset.length < 3) return { error: 'plot_too_small' }
+  let fp, edges
+  if (round) {
+    const c = centroidOf(inset), r = inradiusAt(inset, c)
+    if (r < 1.5) return { error: 'plot_too_small' }
+    fp = ringPoints(c, r, Math.min(48, Math.max(12, Math.ceil((2 * Math.PI * r) / 1.5))))
+  } else fp = ccw(inset)
+  edges = fp.map((a, i) => [a, fp[(i + 1) % fp.length]])
+  const levels = ensureLevels(project.levels, floors, spec.wall_height_m, unit)
   const u = (m) => fromM(m, unit)
   const P = (p) => [u(p[0]), u(p[1])]
   const pre = plotPrefix(cell.key)
   let n = 0
   const id = () => `${pre}${(n++).toString(36)}`
   const elements = []
-  const fp = ccw(foot)
-  const edges = fp.map((a, i) => [a, fp[(i + 1) % fp.length]])
-  const longest = edges.reduce((m, e, i) => (Math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1]) > Math.hypot(edges[m][1][0] - edges[m][0][0], edges[m][1][1] - edges[m][0][1]) ? i : m), 0)
-  levels.slice(0, spec.floors).forEach((lv, li) => {
+  const len = (e) => Math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1])
+  const longest = round ? 0 : edges.reduce((m, e, i) => (len(e) > len(edges[m]) ? i : m), 0)
+  levels.slice(0, floors).forEach((lv, li) => {
     edges.forEach(([a, b], i) => {
       const w = makeElement('wall', lv.id, unit, { a: P(a), b: P(b), thickness: u(spec.wall_thickness_m), height: u(spec.wall_height_m), material: 'mat_plaster' })
       w.id = id()
       elements.push(w)
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+      const L = len([a, b])
       if (li === 0 && i === longest && L > 2) elements.push(Object.assign(makeElement('door', lv.id, unit, { wall_id: w.id, offset: u(L / 2), width: u(Math.min(1.2, L * 0.6)), height: u(Math.min(2.2, spec.wall_height_m * 0.85)), material: 'mat_wood' }), { id: id() }))
     })
     elements.push(Object.assign(makeElement('floor', lv.id, unit, { polygon: fp.map(P), material: 'mat_concrete', thickness: u(0.2) }), { id: id() }))
-    if (spec.columns) perimeterPoints(fp, spec.column_spacing_m).forEach((q) => elements.push(Object.assign(makeElement('column', lv.id, unit, { pos: P(q), width: u(spec.column_size_m), depth: u(spec.column_size_m), height: u(spec.wall_height_m), material: 'mat_concrete' }), { id: id() })))
-    if (li === spec.floors - 1 && spec.roof !== 'none') {
-      const kind = spec.roof
-      elements.push(Object.assign(makeElement('roof', lv.id, unit, { kind, polygon: fp.map(P), pitch_deg: kind === 'flat' ? 0 : 30, overhang: u(0.3), thickness: u(0.15), material: 'mat_roof' }), { id: id() }))
+    if (spec.columns) {
+      const pts = round ? ringPoints(centroidOf(fp), len([centroidOf(fp), fp[0]]), Math.max(3, Math.round((2 * Math.PI * len([centroidOf(fp), fp[0]])) / spec.column_spacing_m))) : perimeterPoints(fp, spec.column_spacing_m)
+      pts.forEach((q) => elements.push(Object.assign(makeElement('column', lv.id, unit, { pos: P(q), width: u(spec.column_size_m), depth: u(spec.column_size_m), height: u(spec.wall_height_m), material: 'mat_concrete' }), { id: id() })))
+    }
+    if (li === floors - 1 && spec.roof !== 'none') {
+      const kind = round && (spec.roof === 'gable' || spec.roof === 'hip') ? 'cone' : spec.roof
+      // the eave sits on the walls even when they are taller/shorter than the level's own height
+      elements.push(Object.assign(makeElement('roof', lv.id, unit, { kind, polygon: fp.map(P), pitch_deg: kind === 'flat' ? 0 : 30, overhang: u(0.3), thickness: u(0.15), material: 'mat_roof', z_offset: r6(u(spec.wall_height_m) - lv.height) }), { id: id() }))
     }
   })
   return { levels, elements, footprint: fp }

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Dialog } from './PlanDialogs.jsx'
+import { clearVegetation, generateTown, MAX_FLOORS, MIN_WALL_M, TOWN_DEFAULTS, VEGETATION } from '../town.js'
 import { useApp } from '../store.jsx'
 import { Card, Field, NumField, Select, Toggle } from '../ui.jsx'
 import { fromM } from '../model.js'
@@ -34,6 +36,7 @@ export function PlanBar() {
         </>
       )}
       <button type="button" className="btn small primary" onClick={create} data-testid="plan-create">{plan ? t('cp_rebuild') : t('cp_create')}</button>
+      <button type="button" className="btn small" disabled={!plan} onClick={() => app.set({ dialog: 'town' })} data-testid="plan-town">{t('tw_open')}</button>
       <span className="opt-hint muted small">{t('hint_plots')}</span>
     </div>
   )
@@ -105,9 +108,10 @@ function CellCard({ cell }) {
     <Card title={`${t('cp_plot')} ${cell.n}`}>
       <div className="muted small">{t('cp_plot_size')}: {Math.round(cell.w * 10) / 10} × {Math.round(cell.d * 10) / 10} m · {Math.round(cell.area)} m²{cell.partial ? ` · ${t('cp_partial')}` : ''}</div>
       <Select label={t('cp_mode')} value={spec.mode} onChange={(mode) => setSpec({ mode })} options={[{ value: 'none', label: t('cp_mode_none') }, { value: 'auto', label: t('cp_mode_auto') }, { value: 'manual', label: t('cp_mode_manual') }]} />
+      <Select label={t('cp_shape')} value={spec.shape} onChange={(shape) => setSpec({ shape })} options={[{ value: 'rect', label: t('cp_shape_rect') }, { value: 'round', label: t('cp_shape_round') }]} />
       <Field label={t('cp_wall_h')}><NumField value={spec.wall_height_m} min={1} max={20} onChange={(wall_height_m) => setSpec({ wall_height_m })} /></Field>
-      <Field label={t('cp_floors')}><NumField value={spec.floors} min={1} max={30} step={1} decimals={0} onChange={(floors) => setSpec({ floors: Math.round(floors) })} /></Field>
-      <Field label={t('cp_setback')}><NumField value={spec.setback_m} min={0} max={50} onChange={(setback_m) => setSpec({ setback_m })} /></Field>
+      {spec.shape !== 'round' && <Field label={t('cp_floors')}><NumField value={spec.floors} min={1} max={30} step={1} decimals={0} onChange={(floors) => setSpec({ floors: Math.round(floors) })} /></Field>}
+      <Field label={spec.shape === 'round' ? t('cp_setback_round') : t('cp_setback')}><NumField value={spec.setback_m} min={0} max={50} onChange={(setback_m) => setSpec({ setback_m })} /></Field>
       <Field label={t('cp_thick')}><NumField value={spec.wall_thickness_m} min={0.05} max={2} onChange={(wall_thickness_m) => setSpec({ wall_thickness_m })} /></Field>
       <Toggle checked={spec.columns} label={t('cp_columns')} onChange={(columns) => setSpec({ columns })} />
       {spec.columns && (
@@ -154,5 +158,46 @@ export default function PlotPanel() {
         <div className="muted small">{plan.lines.length} · {cellsOf(plan).length} {t('cp_plot')}</div>
       </Card>
     </div>
+  )
+}
+
+/** Random town / abandoned village generator (dialog). Limits keep it believable: walls >= 2.5 m, a floor cap, round buildings single-storey. */
+export function TownDialog({ onClose }) {
+  const app = useApp()
+  const { t, project } = app
+  const [o, setO] = useState({ ...TOWN_DEFAULTS, seed: Math.floor(Math.random() * 99999) })
+  const [stats, setStats] = useState(null)
+  const up = (patch) => setO((x) => ({ ...x, ...patch }))
+  const pct = (k, label) => <Field label={`${label}: ${Math.round(o[k] * 100)}%`}><input type="range" min={0} max={1} step={0.05} value={o[k]} onChange={(e) => up({ [k]: +e.target.value })} /></Field>
+  const run = (q = o) => {
+    const r = generateTown(project, q)
+    if (!r.stats) return
+    app.edit(() => r.project)
+    setStats(r.stats)
+  }
+  const reroll = () => { const q = { ...o, seed: Math.floor(Math.random() * 99999) }; setO(q); run(q) }
+  return (
+    <Dialog title={t('tw_title')} onClose={onClose} testid="town-dialog">
+      <p className="muted small">{t('tw_hint')}</p>
+      <div className="row wrap">
+        <Field label={t('tw_min_wall')}><NumField value={o.minWall} min={MIN_WALL_M} max={12} onChange={(minWall) => up({ minWall })} /></Field>
+        <Field label={t('tw_max_wall')}><NumField value={o.maxWall} min={MIN_WALL_M} max={15} onChange={(maxWall) => up({ maxWall })} /></Field>
+        <Field label={t('tw_max_floors')}><NumField value={o.maxFloors} min={1} max={MAX_FLOORS} step={1} decimals={0} onChange={(maxFloors) => up({ maxFloors: Math.round(maxFloors) })} /></Field>
+      </div>
+      {pct('roundPct', t('tw_round'))}
+      {pct('emptyPct', t('tw_empty'))}
+      {pct('columnsPct', t('tw_columns'))}
+      <Select label={t('tw_streets')} value={o.streets} onChange={(streets) => up({ streets })} options={[{ value: 'keep', label: t('tw_streets_keep') }, { value: 'all', label: t('tw_streets_all') }]} />
+      <Toggle checked={o.abandoned} label={t('tw_abandoned')} onChange={(abandoned) => up({ abandoned })} />
+      {o.abandoned && pct('decay', t('tw_decay'))}
+      <Select label={t('tw_veg')} value={o.vegetation} onChange={(vegetation) => up({ vegetation })} options={VEGETATION.map((v) => ({ value: v, label: t('tw_veg_' + v) }))} />
+      <div className="row wrap">
+        <button type="button" className="btn primary" onClick={() => run()} data-testid="town-run">{t('tw_generate')}</button>
+        <button type="button" className="btn" onClick={reroll}>🎲 {t('ru_reroll')}</button>
+        <button type="button" className="btn small" onClick={() => app.edit((p) => ({ ...p, elements: clearVegetation(p.elements) }))}>{t('tw_clear_veg')}</button>
+        <button type="button" className="btn small" onClick={app.undo}>{t('undo')}</button>
+      </div>
+      {stats && <p className="vl-sum" data-testid="town-stats">{stats.buildings} {t('tw_buildings')} · {stats.round} {t('tw_round_n')} · {stats.empty} {t('tw_empty_n')} · {stats.ruined} {t('tw_ruined_n')} · {stats.vegetation} {t('tw_veg_n')}</p>}
+    </Dialog>
   )
 }

@@ -19,3 +19,11 @@ def test_city_plan_default_none():
 def test_city_plan_rejects_bad_axis():
     with pytest.raises(ValidationError):
         PlotLine(id="a", axis="z", pos=1)
+
+
+def test_round_plot_and_roof_offset():
+    from bimgame.schema import Roof
+    assert PlotSpec(shape="round").shape == "round"
+    r = Roof(level_id="l0", polygon=[[0, 0], [4, 0], [4, 4]], z_offset=0.6)
+    assert Roof.model_validate(r.model_dump()).z_offset == 0.6
+    assert Roof(level_id="l0", polygon=[[0, 0], [4, 0], [4, 4]]).z_offset == 0.0
