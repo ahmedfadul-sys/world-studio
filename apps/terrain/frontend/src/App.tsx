@@ -6,12 +6,13 @@ import Chart from "./Chart";
 import { download, exportCapabilities, exportZip, fetchPreview, fetchProfile, jobDownload, jobStatus, lotsApi, routeApi, simulateApi, startLevelsExport, startTiles, startWorldExport, suggestSites, texEnsure, texCache, texFetch, texFileUrl, texSearch, viewshedApi, worldJobStatus, type Capabilities } from "./api";
 const World3D = lazy(() => import("./World3D"));
 const PerfBench = lazy(() => import("./PerfBench"));      // three.js يُحمَّل عند فتح المعاينة فقط
+import LightingPanel from "./LightingPanel";
 import TexBrowser from "./TexBrowser";
 import LevelsPanel from "./LevelsPanel";
 import { sampleZ } from "./render";
 import {
   BIOME_PRESETS, LINE_META, POINT_META, POI_META, SITE_META, ZONE_META, conflict, defaultProject, newBiome, newLine, newPoi, newPoint, newSite, newZone, polyArea, siteExt, sliceAndDice,
-  defaultAtmosphere, defaultDerived, defaultDetail, defaultKit, newKitPiece, KIT_ROLES, type KitRole, defaultRoads, defaultWater, defaultSpecies, type DetailKind, type ScatterKind, defaultSurface, type Biome, type Candidate, type CellSpec, type Fall, type Lot, type Poi, type PoiKind, type RouteResult, type SimResult, type Material, type LineFeature, type LineKind, type PointFeature, type PointKind, type Preview, type Project, type Site, type SiteKind, type XY, type Zone, type ZoneLayer,
+  defaultAtmosphere, defaultLighting, defaultDerived, defaultDetail, defaultKit, newKitPiece, KIT_ROLES, type KitRole, defaultRoads, defaultWater, defaultSpecies, type DetailKind, type ScatterKind, defaultSurface, type Biome, type Candidate, type CellSpec, type Fall, type Lot, type Poi, type PoiKind, type RouteResult, type SimResult, type Material, type LineFeature, type LineKind, type PointFeature, type PointKind, type Preview, type Project, type Site, type SiteKind, type XY, type Zone, type ZoneLayer,
 } from "./types";
 
 function Num({ value, onChange, step = 1, min, max }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number }) {
@@ -132,7 +133,7 @@ export default function App() {
   useLayoutEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("tf-theme", theme); } catch { /* التخزين غير متاح */ } }, [theme]);
   useEffect(() => { if (sel || cellSel) { setTab("design"); setSideOpen(true); } }, [sel, cellSel]);   // اختيار عنصر في الخريطة يفتح محرره
 
-  const terrainKey = JSON.stringify({ ...project, atmosphere: null, surface: null, scatter: null, detail: null, water: null, roads: null, kit: null });          // تعديل الجو لا يغيّر الارتفاعات فلا يعيد حساب المعاينة
+  const terrainKey = JSON.stringify({ ...project, atmosphere: null, lighting: null, surface: null, scatter: null, detail: null, water: null, roads: null, kit: null });          // تعديل الجو لا يغيّر الارتفاعات فلا يعيد حساب المعاينة
   useEffect(() => {
     const ac = new AbortController();
     const h = setTimeout(() => fetchPreview(project, ac.signal, 513, viewMat).then((pv) => { setPreview(pv); setErr(null); })
@@ -346,6 +347,7 @@ export default function App() {
       p.surface = { ...defaultSurface(), ...(p.surface ?? {}) };
       p.materials = (p.materials ?? []).map((m) => ({ roughness: null, height: null, pack: null, roughness_value: 0.9, detail_amp_m: null, detail_kind: null, ...(m as Partial<Material>) } as Material));   // ملفات قديمة بلا PBR
       p.atmosphere = { ...defaultAtmosphere(), ...(p.atmosphere ?? {}) };          // الملفات القديمة بلا جو
+      p.lighting = { ...defaultLighting(), ...(p.lighting ?? {}) };                // الملفات القديمة بلا إضاءة HDRI
       p.export = { ...defaultProject().export, ...(p.export ?? {}) };              // ملفات قديمة بلا إعدادات GLB
       setProject(p); setSel(null);
       const refs = p.materials.map((m) => m.pack).filter((x): x is string => !!x && x.startsWith("cc0:"));
@@ -951,6 +953,8 @@ export default function App() {
             <option value="GL">OpenGL (Poly Haven / NormalGL)</option><option value="DX">DirectX (NormalDX)</option></select></Field>
           <p className="hint">تُطبَّق في Blender عند الاستيراد ولا تغيّر الارتفاعات. خرائط Normal تبقى من الأعلى للأسفل (تحتاج مماسات UV)؛ التفصيل البارز على المنحدرات يأتي من خريطة Height عبر Bump، فاستعمل حزماً فيها Displacement.</p>
         </section>
+
+        <LightingPanel project={project} set={set} />
 
         <section data-tab="look">
           <h2>الجو والإضاءة والكاميرا</h2>

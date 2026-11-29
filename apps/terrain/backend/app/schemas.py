@@ -417,6 +417,19 @@ class Atmosphere(BaseModel):
     f_stop: float = Field(4.0, ge=0.5, le=32)
 
 
+class Lighting(BaseModel):
+    """إضاءة عالية الجودة: سماء HDRI من Poly Haven (CC0) تعطي إضاءة المحيط والانعكاس، وشمس تُشتق من موضعها في السماء.
+    quality يحدد الرسم والظلال وتأثيرات الشاشة في مشروع Godot المصدَّر (low تناسب أجهزة 4 جيجا)."""
+    quality: Literal["low", "medium", "high"] = "medium"
+    hdri: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_\-]{1,80}$")
+    hdri_rotation_deg: float = Field(0.0, ge=-180, le=180)
+    sun_from_hdri: bool = True                      # الشمس من السماء؛ إلا فبزاوية الجو (atmosphere.sun_azimuth/elevation)
+    exposure: float = Field(0.0, ge=-4, le=4)       # EV
+    sky_energy: float = Field(1.0, ge=0, le=4)
+    sun_energy: float = Field(1.0, ge=0, le=8)
+    ambient_energy: float = Field(1.0, ge=0, le=4)
+
+
 class ExportSettings(BaseModel):
     resolution: Literal[513, 1025, 2049, 4097] = 1025        # صورة واحدة: الضلع الأطول
     mask_px: Literal[513, 1025, 2049] = 1025                  # دقة أقنعة الغطاء النباتي
@@ -463,6 +476,7 @@ class Project(BaseModel):
     derived: Derived = Derived()                              # اختياري في الملفات القديمة
     surface: Surface = Surface()                              # اختياري في الملفات القديمة
     atmosphere: Atmosphere = Atmosphere()                     # اختياري في الملفات القديمة (تُملأ بالقيم الافتراضية)
+    lighting: Lighting = Lighting()                           # إضاءة HDRI وجودة التصدير إلى Godot
     levels: List[Level] = []                                  # اختياري في الملفات القديمة: تقسيم العالم إلى مراحل
     export: ExportSettings = ExportSettings()
 

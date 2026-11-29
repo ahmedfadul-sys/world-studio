@@ -11,7 +11,7 @@ from .exporter import build_zip, normalize
 from .tiles import export_tiles, tile_plan
 from .routing import route, suggest_sites, lots_for_site
 from .gameplay import simulate, viewshed
-from . import texlib, glb as glb_mod, blendexport, savefile, levels as levels_mod
+from . import texlib, glb as glb_mod, blendexport, savefile, levels as levels_mod, hdri as hdri_mod
 
 app = FastAPI(title="TerrainForge")
 JOBS: dict = {}
@@ -289,6 +289,30 @@ def tex_file(provider: str, asset_id: str, name: str):
     if not re.fullmatch(r"[A-Za-z0-9_.\-]+\.(jpg|jpeg|png)", name) or not f.is_file():
         raise HTTPException(404, "الملف غير موجود")
     return FileResponse(f)
+
+
+# ───────────── سماء HDRI (Poly Haven، CC0) ─────────────
+@app.get("/api/hdri/search")
+def hdri_search(q: str = "", limit: int = 24):
+    return {"results": _tex_call(hdri_mod.search, q, limit), "credit": hdri_mod.CREDIT}
+
+
+@app.post("/api/hdri/fetch")
+def hdri_fetch(req: dict):
+    return _tex_call(hdri_mod.fetch, str(req.get("id", "")), str(req.get("res", "1k")))
+
+
+@app.get("/api/hdri/cache")
+def hdri_cache():
+    return {"items": hdri_mod.cached()}
+
+
+@app.get("/api/hdri/file/{aid}/{res}")
+def hdri_file(aid: str, res: str):
+    f = _tex_call(hdri_mod.file_path, aid, res)
+    if not f.is_file():
+        raise HTTPException(404, "الملف غير موجود")
+    return FileResponse(f, media_type="application/octet-stream")
 
 
 @app.post("/api/save/pick")
