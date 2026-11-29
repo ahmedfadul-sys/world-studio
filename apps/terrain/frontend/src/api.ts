@@ -118,3 +118,18 @@ export type BenchJob = { state: "running" | "done" | "error"; done: number; tota
   machine: { cpu_count: number | null; ram_gb: number | null; python: string; os: string; numpy: string; scipy?: string } };
 export async function benchStart(project: Project | null): Promise<string> { return (await (await post("/api/bench", { project })).json()).job_id; }
 export async function benchStatus(id: string): Promise<BenchJob> { return (await fetch(`/api/bench/${id}`)).json(); }
+
+// ── سماء HDRI (Poly Haven، CC0) ──
+export interface HdriHit { id: string; name: string; categories: string[]; thumb: string | null; page: string }
+export interface HdriRecord { id: string; name: string; authors: string[]; resolution: "1k" | "2k"; file: string; credit: string; source_url: string; sun_azimuth: number; sun_elevation: number; has_sun: boolean; sun_color: [number, number, number]; cached?: boolean }
+export async function hdriSearch(q: string): Promise<{ results: HdriHit[]; credit: string }> {
+  const r = await fetch(`/api/hdri/search?q=${encodeURIComponent(q)}&limit=24`);
+  if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).detail as string) ?? `${r.status}`);
+  return r.json();
+}
+export async function hdriFetch(id: string, res: "1k" | "2k" = "1k"): Promise<HdriRecord> {
+  const r = await post("/api/hdri/fetch", { id, res });
+  if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).detail as string) ?? `${r.status}`);
+  return r.json();
+}
+export const hdriFileUrl = (id: string, res: "1k" | "2k" = "1k") => `/api/hdri/file/${encodeURIComponent(id)}/${res}`;

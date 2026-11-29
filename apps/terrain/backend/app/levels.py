@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, re, zipfile
 from typing import Callable
-from . import glb as glb_mod
+from . import glb as glb_mod, godotenv, hdri as hdri_mod
 
 ROOT = "World_Game"
 
@@ -71,24 +71,18 @@ def _marker_nodes(markers: list) -> str:
     return "\n".join(out)
 
 
-def tscn(name: str, size_x: float, size_z: float, zmid: float, markers: list | None = None) -> str:
+def tscn(name: str, size_x: float, size_z: float, zmid: float, markers: list | None = None, lt: dict | None = None, size_max: float | None = None) -> str:
     cx, cz = size_x / 2, -size_z / 2
-    return f'''[gd_scene load_steps=5 format=3]
+    lt = lt or godotenv.lighting_for(_DefaultProject())
+    parts = godotenv.scene_parts(lt, size_max or max(size_x, size_z))
+    return f'''[gd_scene load_steps={4 + parts["n"]} format=3]
 
 [ext_resource type="PackedScene" path="res://{ROOT}/{name}/terrain.glb" id="1_terrain"]
 [ext_resource type="Script" path="res://{ROOT}/{name}/level.gd" id="2_script"]
+[ext_resource type="Script" path="res://{ROOT}/fly_camera.gd" id="3_fly"]
+{parts["ext"]}
 
-[sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
-
-[sub_resource type="Sky" id="sky"]
-sky_material = SubResource("sky_mat")
-
-[sub_resource type="Environment" id="env"]
-background_mode = 2
-sky = SubResource("sky")
-ambient_light_source = 3
-tonemap_mode = 2
-
+{parts["sub"]}
 [node name="{name}" type="Node3D"]
 script = ExtResource("2_script")
 metadata/size_m = Vector2({size_x:.3f}, {size_z:.3f})
@@ -96,12 +90,16 @@ metadata/size_m = Vector2({size_x:.3f}, {size_z:.3f})
 [node name="Terrain" parent="." instance=ExtResource("1_terrain")]
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, {cx:.1f}, {zmid + 400:.1f}, {cz:.1f})
-shadow_enabled = true
-directional_shadow_max_distance = 600.0
+{parts["sun"]}
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("env")
+
+[node name="FlyCam" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, {cx:.1f}, {zmid + max(size_x, size_z) * 0.03 + 30:.1f}, {cz:.1f})
+far = {max(4000.0, (size_max or max(size_x, size_z)) * 1.6):.0f}
+current = true
+script = ExtResource("3_fly")
 
 [node name="Markers" type="Node3D" parent="."]
 
@@ -109,6 +107,13 @@ environment = SubResource("env")
 [node name="PlayerStart" type="Marker3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, {cx:.1f}, {zmid + 5:.1f}, {cz:.1f})
 '''
+
+
+class _DefaultProject:
+    """مشروع افتراضي لإضاءة tscn عند الاستدعاء بلا إعدادات (الاختبارات القديمة)."""
+    def __init__(self):
+        from .schemas import Lighting, Atmosphere
+        self.lighting, self.atmosphere = Lighting(), Atmosphere()
 
 
 def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2048,
@@ -119,6 +124,11 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
     if not project.levels:
         raise ValueError("لا توجد مراحل: ارسم مرحلة واحدة على الأقل.")
     n, meta = len(project.levels), []
+    lt = godotenv.lighting_for(project, hdri_mod)
+    size_max = max(project.world.size_x_m, project.world.size_y_m)
+    sky_note = ""
+    if project.lighting.hdri and lt["file"] is None:
+        sky_note = f"تنبيه: السماء {project.lighting.hdri} غير منزّلة على هذا الجهاز؛ استُعملت سماء افتراضية. نزّلها من تبويب الإضاءة ثم أعد التصدير."
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
         for i, lv in enumerate(project.levels):
             folder = level_folder(i)
@@ -141,13 +151,21 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
                 zmin, zmax = ex["z_min_m"], ex["z_max_m"]
             except Exception:  # noqa: BLE001
                 pass
-            z.writestr(f"{ROOT}/{folder}/{folder}.tscn", tscn(folder, lv.w_m, lv.h_m, (zmin + zmax) / 2, mk))
+            z.writestr(f"{ROOT}/{folder}/{folder}.tscn", tscn(folder, lv.w_m, lv.h_m, (zmin + zmax) / 2, mk, lt, size_max))
             z.writestr(f"{ROOT}/{folder}/level.gd", _GD)
             info = {"folder": folder, "id": lv.id, "name": lv.name or folder, "origin_m": [lv.x_m, lv.y_m], "boundary_m": [(px - lv.x_m, py - lv.y_m) for px, py in lv.points] if lv.points else None, "size_m": [lv.w_m, lv.h_m],
                     "z_min_m": zmin, "z_max_m": zmax, "enemy_spawns": sum(m["kind"] == "enemy" for m in mk), "bosses": sum(m["kind"] == "boss" for m in mk), "vertices": rep["vertices"], "triangles": rep["triangles"]}
             z.writestr(f"{ROOT}/{folder}/level.json", json.dumps(info, ensure_ascii=False, indent=2))
             meta.append(info)
+        z.writestr("project.godot", godotenv.project_godot(project.lighting.quality, f"res://{ROOT}/{level_folder(0)}/{level_folder(0)}.tscn"))
+        z.writestr(f"{ROOT}/fly_camera.gd", godotenv.FLY_GD)
+        if lt["file"] is not None:
+            z.writestr(f"{ROOT}/sky/{lt['file'].name}", lt["file"].read_bytes())
+            z.writestr("CREDITS.txt", "SKY CREDITS (CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/)\n\n"
+                       f"- {lt['hdri']['name']} [polyhaven/{lt['hdri']['id']}] — {lt['hdri']['source_url']} — {', '.join(lt['hdri']['authors']) or 'n/a'}\n{hdri_mod.CREDIT}\n")
         z.writestr(f"{ROOT}/world_levels.json", json.dumps({"world_size_m": [project.world.size_x_m, project.world.size_y_m], "levels": meta}, ensure_ascii=False, indent=2))
-        z.writestr(f"{ROOT}/README.txt", "انسخ مجلد World_Game إلى مشروع Godot 4 (بجوار project.godot) ثم افتح LevelN/LevelN.tscn.\n"
+        z.writestr(f"{ROOT}/README.txt", "فكّ الضغط ثم افتح هذا المجلد في Godot 4.7 (Import) وشغّل (F5): المشروع جاهز بإضاءته وجودته.\n"
+                   "للتحكم بالكاميرا: زر الفأرة الأيمن + WASD، Q/E للارتفاع، Shift أسرع. (أو انسخ مجلد World_Game إلى مشروعك الخاص.)\n"
+                   + (sky_note + "\n" if sky_note else "") +
                    "كل مرحلة تبدأ من (0,0,0): X شرقاً و -Z شمالاً. موضعها في العالم الواحد في world_levels.json.\n")
-    return {"levels": meta}
+    return {"levels": meta, "quality": project.lighting.quality, "sky": lt["hdri"]["id"] if lt["hdri"] else None, "note": sky_note or None}

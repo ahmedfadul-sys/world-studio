@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { previewGlb } from "./api";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
+import { hdriFetch, hdriFileUrl, previewGlb, type HdriRecord } from "./api";
 import type { Project } from "./types";
 
 interface Scene3D {
-  renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; sun: THREE.DirectionalLight;
+  renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; env: THREE.Texture | null; bg: THREE.Texture | null;
   world: THREE.Group | null; markers: THREE.Group; terrain: THREE.Mesh | null; center: THREE.Vector3; span: number;
 }
 
@@ -60,11 +61,14 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     const camera = new THREE.PerspectiveCamera(50, 1, 1, 1000);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true; controls.maxPolarAngle = Math.PI / 2 - 0.02;
-    scene.add(new THREE.HemisphereLight(0xdbeaff, 0x5a5040, 0.9));
-    const sun = new THREE.DirectionalLight(0xfff2dd, 2.6);
+    const hemi = new THREE.HemisphereLight(0xdbeaff, 0x5a5040, 0.5);
+    scene.add(hemi);
+    renderer.toneMapping = THREE.AgXToneMapping;
+    const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
     scene.add(sun, sun.target);
     const markers = new THREE.Group(); scene.add(markers);
-    S.current = { renderer, scene, camera, controls, sun, world: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000 };
+    S.current = { renderer, scene, camera, controls, sun, hemi, env: null, bg: null, world: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000 };
+    try { if (localStorage.getItem("tf_debug")) (window as unknown as { __tf3d: unknown }).__tf3d = S.current; } catch { /* بلا تخزين */ }
     const fit = () => {
       const w = el0.clientWidth || 800, h = el0.clientHeight || 500;
       renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -76,7 +80,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     window.addEventListener("keydown", key);
     return () => {
       window.removeEventListener("keydown", key); ro.disconnect(); abort.current?.abort();
-      renderer.setAnimationLoop(null); controls.dispose();
+      renderer.setAnimationLoop(null); controls.dispose(); S.current?.env?.dispose(); S.current?.bg?.dispose();
       if (S.current?.world) disposeTree(S.current.world);
       disposeTree(markers); renderer.dispose(); renderer.domElement.remove(); S.current = null;
     };
@@ -146,6 +150,50 @@ export default function World3D({ project, onClose }: { project: Project; onClos
   useEffect(() => { const s = S.current; if (s?.terrain) (s.terrain.material as THREE.MeshStandardMaterial).wireframe = wire; }, [wire, status]);
   useEffect(() => { const s = S.current; if (s) s.markers.visible = marks; }, [marks, status]);
   useEffect(() => { placeSun(); }, [placeSun, status]);
+
+  // ── الإضاءة: سماء HDRI + Tonemap + جودة (نفس إعدادات التصدير إلى Godot) ──
+  const L = project.lighting;
+  const [sky, setSky] = useState<HdriRecord | null>(null);
+  const lightKey = `${L.hdri}|${L.quality}`;
+  useEffect(() => {          // تحميل السماء (1K للمعاينة دائماً: خفيفة على الذاكرة)
+    const s = S.current; if (!s) return;
+    let ok = true;
+    const drop = () => { s.env?.dispose(); s.bg?.dispose(); s.env = null; s.bg = null; s.scene.environment = null; s.scene.background = new THREE.Color(0x9ec7ee); };
+    if (!L.hdri) { drop(); setSky(null); s.hemi.intensity = 0.5; return; }
+    (async () => {
+      try {
+        const rec = await hdriFetch(L.hdri!, "1k");
+        const tex = await new HDRLoader().loadAsync(hdriFileUrl(L.hdri!, "1k"));
+        if (!ok || S.current !== s) { tex.dispose(); return; }
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        const pm = new THREE.PMREMGenerator(s.renderer); const rt = pm.fromEquirectangular(tex); pm.dispose();
+        s.env?.dispose(); s.bg?.dispose();
+        s.env = rt.texture; s.bg = tex; s.scene.environment = rt.texture; s.scene.background = tex; s.hemi.intensity = 0;
+        setSky(rec);
+      } catch { if (ok) { drop(); setSky(null); } }
+    })();
+    return () => { ok = false; };
+  }, [L.hdri]); // eslint-disable-line
+  useEffect(() => {          // تعريض، قوة السماء والدوران (يطابق Godot: sky_rotation = θ)
+    const s = S.current; if (!s) return;
+    s.renderer.toneMappingExposure = 2 ** L.exposure;
+    s.scene.environmentIntensity = L.ambient_energy; s.scene.backgroundIntensity = L.sky_energy;
+    const rot = (L.hdri_rotation_deg * Math.PI) / 180 - Math.PI / 2;      // مُتحقَّق: اختلاف تخطيط equirect بين three.js وGodot ربع دورة؛ دوران +θ ينقل الشمس من سمت a إلى a-θ
+    s.scene.environmentRotation.set(0, rot, 0); s.scene.backgroundRotation.set(0, rot, 0);
+    s.sun.intensity = L.sun_energy * (sky && L.hdri && !sky.has_sun ? 0.8 : 2.2);
+    if (sky && L.hdri && L.sun_from_hdri) { setAz((sky.sun_azimuth - L.hdri_rotation_deg + 360) % 360); setEl(Math.max(5, sky.sun_elevation)); }
+  }, [L.exposure, L.sky_energy, L.ambient_energy, L.sun_energy, L.hdri_rotation_deg, L.sun_from_hdri, L.hdri, sky]); // eslint-disable-line
+  useEffect(() => {          // الجودة: الظلال ودقة الشاشة
+    const s = S.current; if (!s) return;
+    const shadows = L.quality !== "low";
+    s.renderer.setPixelRatio(L.quality === "low" ? 1 : Math.min(window.devicePixelRatio, 2));
+    s.renderer.shadowMap.enabled = shadows; s.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    s.sun.castShadow = shadows;
+    const m = L.quality === "high" ? 4096 : 2048; s.sun.shadow.mapSize.set(m, m); s.sun.shadow.map?.dispose(); s.sun.shadow.map = null;
+    const sp = s.span / 1.4; const c = s.sun.shadow.camera; c.left = -sp; c.right = sp; c.top = sp; c.bottom = -sp; c.near = s.span * 0.05; c.far = s.span * 5; c.updateProjectionMatrix();
+    s.sun.shadow.bias = -0.0004; s.sun.shadow.normalBias = s.span / 4000;
+    s.world?.traverse((n) => { const mm = n as THREE.Mesh; if (mm.isMesh) { mm.castShadow = shadows; mm.receiveShadow = shadows; const ms = Array.isArray(mm.material) ? mm.material : [mm.material]; ms.forEach((x) => { x.needsUpdate = true; }); } });
+  }, [lightKey, status]); // eslint-disable-line
 
   // ── إحداثيات تحت المؤشر ──
   const lastHover = useRef(0);
