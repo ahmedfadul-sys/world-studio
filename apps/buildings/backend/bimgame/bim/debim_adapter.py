@@ -240,7 +240,7 @@ def _to_building(resolved, chosen, proj: Project, lvl, k: float, ver: str) -> RB
         elif e.type == "roof":
             out.roofs.append(RRoof(
                 id=e.id, level_id=e.level_id, kind=e.kind, polygon=[_sc(p, k) for p in e.polygon],
-                z_eave=z0 + lvl[e.level_id].height * k, pitch_deg=0.0 if e.kind == "flat" else e.pitch_deg,
+                z_eave=z0 + (lvl[e.level_id].height + e.z_offset) * k, pitch_deg=0.0 if e.kind == "flat" else e.pitch_deg,
                 overhang=e.overhang * k, thickness=e.thickness * k, ridge_axis=e.ridge_axis, material=e.material))
         elif e.type == "stair":
             out.stairs.append(RStair(e.id, e.level_id, _sc(e.start, k), e.angle_deg, z0 + e.z_offset * k, e.width * k,

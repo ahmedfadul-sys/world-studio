@@ -4,7 +4,7 @@ import { Icon, Toggle } from '../ui.jsx'
 import Canvas2D from './Canvas2D.jsx'
 import Inspector from './Inspector.jsx'
 import { RoadPanel } from './CityPanels.jsx'
-import PlotPanel, { PlanBar } from './PlanPanels.jsx'
+import PlotPanel, { PlanBar, TownDialog } from './PlanPanels.jsx'
 import WallFace from './WallFace.jsx'
 import { ArrayDialog, DxfImport, VillaDialog, RuinDialog, PlazaDialog, TowerDialog, UnderlayImport } from './PlanDialogs.jsx'
 
@@ -78,6 +78,7 @@ export default function Editor() {
         </div>
         <aside className={`ed-side ${panel ? 'open' : ''}`}>{tool === 'plots' ? <PlotPanel /> : <Inspector />}</aside>
         {app.faceWall && <WallFace />}
+        {app.dialog === 'town' && <TownDialog onClose={() => app.set({ dialog: null })} />}
         {app.dialog === 'array' && <ArrayDialog onClose={() => app.set({ dialog: null })} />}
         {app.dialog === 'underlay' && <UnderlayImport onClose={() => app.set({ dialog: null })} />}
         {app.dialog === 'plaza' && <PlazaDialog onClose={() => app.set({ dialog: null })} />}

@@ -218,6 +218,7 @@ class Roof(_Base):
     overhang: float = Field(default=0.3, ge=0)
     thickness: float = Field(default=0.15, gt=0)
     ridge_axis: Literal["x", "y"] = "x"
+    z_offset: float = 0.0   # raises/lowers the eave from the level's top (walls taller/shorter than the level height)
 
 
 class Stair(_Base):
@@ -477,6 +478,7 @@ class PlotSpec(BaseModel):
     columns: bool = False
     column_spacing_m: float = Field(default=5.5, ge=1, le=50)
     column_size_m: float = Field(default=0.3, ge=0.1, le=2)
+    shape: Literal["rect", "round"] = "rect"
     roof: Literal["none", "flat", "gable", "hip", "dome"] = "flat"
     name: str = Field(default="", max_length=60)
 
