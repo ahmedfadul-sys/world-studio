@@ -1,8 +1,9 @@
+import type { TexRecord } from "./api";
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import MapCanvas, { type Mode, type Overlay, type Sel } from "./MapCanvas";
 import { analyze, parseTelemetry, syntheticSessions, type Session, type TStats } from "./telemetry";
 import Chart from "./Chart";
-import { download, exportCapabilities, exportZip, fetchPreview, fetchProfile, jobDownload, jobStatus, lotsApi, routeApi, simulateApi, startLevelsExport, startTiles, startWorldExport, suggestSites, texEnsure, texFetch, texSearch, viewshedApi, worldJobStatus, type Capabilities } from "./api";
+import { download, exportCapabilities, exportZip, fetchPreview, fetchProfile, jobDownload, jobStatus, lotsApi, routeApi, simulateApi, startLevelsExport, startTiles, startWorldExport, suggestSites, texEnsure, texCache, texFetch, texFileUrl, texSearch, viewshedApi, worldJobStatus, type Capabilities } from "./api";
 const World3D = lazy(() => import("./World3D"));
 const PerfBench = lazy(() => import("./PerfBench"));      // three.js يُحمَّل عند فتح المعاينة فقط
 import TexBrowser from "./TexBrowser";
@@ -361,12 +362,15 @@ export default function App() {
   const mats = project.materials;
   const setMat = (id: string, patch: Partial<Material>) => set((p) => Object.assign(p.materials.find((m) => m.id === id)!, patch));
   const [quickBusy, setQuickBusy] = useState<string | null>(null);
+  const [texMeta, setTexMeta] = useState<Record<string, TexRecord>>({});
+  const refreshTexMeta = () => { texCache().then((l) => setTexMeta(Object.fromEntries(l.map((r) => [r.ref, r])))).catch(() => undefined); };
+  useEffect(refreshTexMeta, []); // eslint-disable-line
   /** نقرة واحدة: ينزّل خامة CC0 مناسبة للمادة المدمجة (عشب، صخر…) ويطبّقها فوراً على كل المعالم التي تستعملها. */
-  const quickTex = async (id: string, query: string, color: string) => {
+  const quickTex = async (id: string, query: string, color: string, replace = false) => {
     setErr(null); setQuickBusy(id);
     try {
       let hit = null as Awaited<ReturnType<typeof texSearch>>[number] | null;
-      for (const prov of ["polyhaven", "ambientcg"]) { try { const h = await texSearch(prov, query); if (h.length) { hit = h[0]; break; } } catch { /* المصدر التالي */ } }
+      for (const prov of ["polyhaven", "ambientcg"]) { try { const h = await texSearch(prov, query); if (h.length) { const cur = mats.find((m) => m.id === id)?.pack ?? ""; const pool = replace ? h.filter((x) => !cur.endsWith(`/${x.id}`)) : h; hit = (replace ? pool[Math.floor(Math.random() * pool.length)] : pool[0]) ?? h[0]; break; } } catch { /* المصدر التالي */ } }
       if (!hit) throw new Error(`لم أجد خامة «${query}» — تحقّق من الاتصال بالإنترنت.`);
       const r = await texFetch(hit.provider, hit.id);
       const ref = r.ref ?? `cc0:${r.provider}/${r.id}`;
@@ -375,6 +379,7 @@ export default function App() {
         if (ex) Object.assign(ex, { pack: ref, albedo: null, normal: null, roughness: null, height: null });
         else p.materials.push({ id, name: id, color, albedo: null, normal: null, roughness: null, height: null, pack: ref, roughness_value: 0.9, tile_m: 10, detail_amp_m: null, detail_kind: null });
       });
+      refreshTexMeta();
       flash(`طُبّقت خامة «${hit.name}» على ${id}. افتح المعاينة ثلاثية الأبعاد لرؤيتها.`);
     } catch (e) { setErr(String((e as Error).message)); }
     setQuickBusy(null);
@@ -717,10 +722,23 @@ export default function App() {
         <section data-tab="look">
           <h2>المواد والألوان</h2>
           <div className="quicktex">
-            <p className="hint">نقرة واحدة: تنزيل الخامة وتطبيقها على كل المعالم.</p>
-            <div className="chips">{([["grass", "عشب", "grass", "#5c8a3c"], ["rock", "صخر", "rock", "#7b7468"], ["sand", "رمل", "sand", "#d8c690"], ["dirt", "تراب", "dirt", "#8b7355"], ["snow", "ثلج", "snow", "#f2f5f7"], ["gravel", "حصى", "gravel", "#9a9488"], ["mud", "طين", "mud", "#6b5338"], ["farmland", "أرض زراعية", "farmland soil", "#b09a4a"]] as const).map(([id, label, q, col]) => {
-              const done = !!mats.find((m) => m.id === id)?.pack;
-              return <button key={id} className={"chip" + (done ? " on" : "")} disabled={quickBusy !== null} onClick={() => quickTex(id, q, col)}>{quickBusy === id ? "جارٍ التنزيل…" : (done ? "✓ " : "") + label}</button>; })}</div>
+            <p className="hint">لكل مادة خامتها من Poly Haven (CC0). «تنزيل وتطبيق» يجلبها ويطبّقها فوراً على كل المعالم.</p>
+            {([["grass", "عشب", "grass", "#5c8a3c"], ["rock", "صخر", "rock", "#7b7468"], ["sand", "رمل", "sand", "#d8c690"], ["dirt", "تراب", "dirt", "#8b7355"], ["snow", "ثلج", "snow", "#f2f5f7"], ["gravel", "حصى", "gravel", "#9a9488"], ["mud", "طين", "mud", "#6b5338"], ["farmland", "أرض زراعية", "farmland soil", "#b09a4a"]] as const).map(([id, label, q, col]) => {
+              const pack = mats.find((m) => m.id === id)?.pack ?? null;
+              const rec = pack ? texMeta[pack] : undefined;
+              const busy = quickBusy === id;
+              return (
+                <div key={id} className={"texrow" + (pack ? " on" : "")}>
+                  <b className="texname">{label}</b><span className="texarrow">←</span>
+                  {pack ? (<>
+                    {rec ? <img className="texthumb" src={texFileUrl(rec)} alt={rec.name} loading="lazy" /> : <span className="texthumb ph" />}
+                    <div className="texinfo"><div className="texttl">{rec?.name ?? pack.replace(/^cc0:/, "")}</div><div className="hint">{rec ? `${rec.provider === "polyhaven" ? "Poly Haven" : "ambientCG"} · ${rec.license} · ${rec.resolution}` : "خامة مخزّنة"}</div></div>
+                    <button disabled={quickBusy !== null} onClick={() => quickTex(id, q, col, true)} title="جرّب خامة أخرى">{busy ? "…" : "استبدال"}</button>
+                  </>) : (<>
+                    <span className="texthumb ph" /><div className="texinfo"><div className="texttl dim">بدون خامة</div><div className="hint">اللون الافتراضي</div></div>
+                    <button className="primary" disabled={quickBusy !== null} onClick={() => quickTex(id, q, col)}>{busy ? "جارٍ التنزيل…" : "تنزيل وتطبيق"}</button>
+                  </>)}
+                </div>); })}
           </div>
           <ul className="list">{mats.map((m) => (
             <li key={m.id} className="matrow">

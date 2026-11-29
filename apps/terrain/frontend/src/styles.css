@@ -236,3 +236,18 @@ button.ghost { background:transparent; border-color:transparent; color:var(--mut
 .lm-drag{fill:rgba(255,255,255,.15);stroke:#fff;stroke-dasharray:4 3}
 .lvdot{width:12px;height:12px;border-radius:3px;flex:none}
 .lm-vtx{fill:#fff;stroke:#111;stroke-width:1.5;cursor:grab}.lm-mid{fill:rgba(255,255,255,.55);stroke:#111;stroke-width:1;cursor:copy}
+
+.texrow{display:flex;align-items:center;gap:10px;padding:8px 10px;margin-top:8px;border-radius:12px;background:var(--panel2,#25211a);border:1px solid var(--line)}
+.texrow.on{border-color:var(--accent,#f5a623)}
+.texname{width:62px;font-size:14px}
+.texarrow{color:var(--muted,#9a9283)}
+.texthumb{width:52px;height:52px;border-radius:10px;border:1px solid var(--line);object-fit:cover;flex:none;background:#2c2822}
+.texinfo{flex:1;min-width:0}
+.texttl{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.texttl.dim{color:var(--muted,#9a9283);font-weight:500}
+.texrow button{white-space:nowrap}
+.texrow button{flex:none;width:auto;min-width:0;padding:5px 10px;font-size:12px}
+.texrow .texname{width:48px;flex:none}
+.texrow .texthumb{width:46px;height:46px}
+.texrow .texinfo .hint{font-size:11px;margin:0}
+.texrow .texttl{white-space:normal;overflow:visible;line-height:1.25}
