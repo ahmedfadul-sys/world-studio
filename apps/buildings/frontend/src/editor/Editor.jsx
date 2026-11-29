@@ -4,6 +4,7 @@ import { Icon, Toggle } from '../ui.jsx'
 import Canvas2D from './Canvas2D.jsx'
 import Inspector from './Inspector.jsx'
 import { RoadPanel } from './CityPanels.jsx'
+import PlotPanel, { PlanBar } from './PlanPanels.jsx'
 import WallFace from './WallFace.jsx'
 import { ArrayDialog, DxfImport, VillaDialog, RuinDialog, PlazaDialog, TowerDialog, UnderlayImport } from './PlanDialogs.jsx'
 
@@ -13,7 +14,7 @@ const TOOL_GROUPS = [
   ['tg_draw', ['wall', 'circle', 'arc']],
   ['tg_open', ['door', 'window', 'opening']],
   ['tg_struct', ['column', 'beam', 'floor', 'roof', 'stair', 'room', 'roomwiz', 'decor']],
-  ['tg_city', ['road', 'lamp', 'guide']],
+  ['tg_city', ['road', 'lamp', 'guide', 'plots']],
 ]
 
 export default function Editor() {
@@ -71,10 +72,11 @@ export default function Editor() {
             </div>
           )}
           {tool === 'road' && <RoadPanel />}
+          {tool === 'plots' && <PlanBar />}
           <Canvas2D showGhost={ghost} onNotice={flash} />
           {notice && <div className="notice" role="status">{notice}</div>}
         </div>
-        <aside className={`ed-side ${panel ? 'open' : ''}`}><Inspector /></aside>
+        <aside className={`ed-side ${panel ? 'open' : ''}`}>{tool === 'plots' ? <PlotPanel /> : <Inspector />}</aside>
         {app.faceWall && <WallFace />}
         {app.dialog === 'array' && <ArrayDialog onClose={() => app.set({ dialog: null })} />}
         {app.dialog === 'underlay' && <UnderlayImport onClose={() => app.set({ dialog: null })} />}

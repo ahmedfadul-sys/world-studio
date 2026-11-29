@@ -3,6 +3,8 @@ import { Circle, Group, Layer, Line, Rect, Shape, Stage, Text } from 'react-konv
 import { useApp } from '../store.jsx'
 import { activeFields } from '../templates.js'
 import UnderlayLayer from './UnderlayLayer.jsx'
+import { cellsOf, hitCell, hitLine, lineSegment, moveLine, removeLine } from '../cityplan.js'
+import { fromM as unitsFromM } from '../model.js'
 import { guideLines, guideSnap, makeGuide } from '../guides.js'
 import { ensureRoadMaterials, makeRoad, ROAD_PRESETS } from '../roads.js'
 import {
@@ -167,7 +169,7 @@ function Elem({ e, byId, ext, pal, selected, ghost }) {
   }
 }
 
-const TOOL_HINT = { wall: 'hint_wall', circle: 'hint_circle', arc: 'hint_arc', floor: 'hint_poly', roof: 'hint_poly', room: 'hint_poly', beam: 'hint_beam', door: 'hint_host', window: 'hint_host', opening: 'hint_host', column: 'hint_place', decor: 'hint_place', lamp: 'hint_place', road: 'hint_road', guide: 'hint_guide', stair: 'hint_beam', roomwiz: 'hint_roomwiz', select: 'hint_select', move: 'hint_select', delete: 'hint_select', hand: 'hint_pan' }
+const TOOL_HINT = { wall: 'hint_wall', circle: 'hint_circle', arc: 'hint_arc', floor: 'hint_poly', roof: 'hint_poly', room: 'hint_poly', beam: 'hint_beam', door: 'hint_host', window: 'hint_host', opening: 'hint_host', column: 'hint_place', decor: 'hint_place', lamp: 'hint_place', road: 'hint_road', guide: 'hint_guide', plots: 'hint_plots', stair: 'hint_beam', roomwiz: 'hint_roomwiz', select: 'hint_select', move: 'hint_select', delete: 'hint_select', hand: 'hint_pan' }
 const POLY_TOOLS = ['floor', 'roof', 'room']
 
 /** TerrainForge site footprint (centre = 0,0; metres): where the buildings of this project will stand on the terrain pad. */
@@ -175,6 +177,32 @@ function SiteGuide({ site, k, pal, u }) {
   const common = { stroke: pal.accent || '#e0a030', strokeWidth: 2 / k, dash: [10 / k, 6 / k], listening: false, opacity: 0.9 }
   if (site.shape === 'circle') return <><Circle radius={(site.diameter_m * u) / 2} {...common} /><Circle radius={4 / k} fill={common.stroke} listening={false} /></>
   return <Group rotation={site.rotation_deg || 0} listening={false}><Rect x={(-site.width_m * u) / 2} y={(-site.length_m * u) / 2} width={site.width_m * u} height={site.length_m * u} {...common} /><Circle radius={4 / k} fill={common.stroke} listening={false} /></Group>
+}
+
+/** City plan: plots (tinted when built), dividing lines (selected one highlighted) and streets (road width band). Metres → project units via um. */
+function PlanShapes({ plan, cells, um, k, pal, sel, active, specs }) {
+  const accent = pal.accent || '#e0a030'
+  const op = active ? 1 : 0.45
+  return (
+    <Group listening={false} opacity={op}>
+      {cells.map((c) => {
+        const sp = specs[c.key], on = sel.cell === c.key
+        const fill = on ? accent : sp && sp.mode === 'auto' ? pal.room : sp && sp.mode === 'manual' ? pal.walk : 'transparent'
+        return <Line key={c.key} points={c.poly.flatMap(([x, y]) => [x * um, y * um])} closed fill={fill} opacity={on ? 0.3 : 0.5} stroke={on ? accent : pal.wallS} strokeWidth={on ? 2.5 : 1} strokeScaleEnabled={false} dash={on ? undefined : [4, 4]} />
+      })}
+      {plan.lines.map((l) => {
+        const seg = lineSegment(plan, l)
+        if (!seg) return null
+        const pts = seg.flatMap(([x, y]) => [x * um, y * um]), on = sel.line === l.id
+        return (
+          <Group key={l.id}>
+            {l.kind === 'street' && <Line points={pts} stroke={pal.road} strokeWidth={(l.width_m + 2 * l.sidewalk_m) * um} opacity={0.35} lineCap="butt" />}
+            <Line points={pts} stroke={on ? accent : l.kind === 'street' ? pal.road : pal.text} strokeWidth={on ? 3 : 1.5} strokeScaleEnabled={false} opacity={on ? 1 : 0.8} />
+          </Group>
+        )
+      })}
+    </Group>
+  )
 }
 
 export default function Canvas2D({ onGhostChange, showGhost, onNotice }) {
@@ -209,6 +237,10 @@ export default function Canvas2D({ onGhostChange, showGhost, onNotice }) {
   const level = project.levels.find((l) => l.id === levelId)
   const gstep = gridStep(project), sstep = snapStep(project)
   const unit = project.units.name
+  const plan = project.city_plan
+  const um = unitsFromM(1, unit)   // project units per metre
+  const cells = useMemo(() => (plan ? cellsOf(plan) : []), [plan])
+  const psel = app.plotSel || {}
 
   const fit = useCallback(() => {
     let bb = bbox(project.elements, levelId) || bbox(project.elements)
@@ -379,6 +411,15 @@ export default function Canvas2D({ onGhostChange, showGhost, onNotice }) {
     if (dbl && tool === 'road') { finishRoad(); return }
     if (dbl && POLY_TOOLS.includes(tool) && shape === 'poly') { finishPoly(); return }
 
+    if (tool === 'plots') {   // مخطط المدينة: اختيار/سحب خط تقسيم أو اختيار قطعة
+      if (!plan) return
+      const pm = [raw[0] / um, raw[1] / um]
+      const lid = hitLine(plan, pm, tol / um)
+      if (lid) { app.set({ plotSel: { line: lid, cell: null } }); drag.current = { kind: 'plotline', id: lid }; return }
+      const c = hitCell(cells, pm)
+      app.set({ plotSel: { line: null, cell: c ? c.key : null } })
+      return
+    }
     if (tool === 'select' || tool === 'move') {
       // handle drag has priority (single selected wall/beam/polygon)
       if (selection.length === 1) {
@@ -483,6 +524,15 @@ export default function Canvas2D({ onGhostChange, showGhost, onNotice }) {
     const raw = toW(sp[0], sp[1])
     const d = drag.current
     if (d && d.kind === 'pan') { app.set({ view: { ...view, x: d.vx + (sp[0] - d.sx), y: d.vy + (sp[1] - d.sy) } }); return }
+    if (d && d.kind === 'plotline') {
+      const l = (plan?.lines || []).find((x) => x.id === d.id)
+      if (l) {
+        let v = (l.axis === 'x' ? raw[0] : raw[1]) / um
+        if (project.editor.snap_enabled) v = Math.round(v * 2) / 2
+        if (v !== l.pos) edit((pr) => moveLine(pr, d.id, v), 'plotline' + d.id)
+      }
+      return
+    }
     if (d && d.kind === 'move') {
       let dx = raw[0] - d.start[0], dy = raw[1] - d.start[1]
       if (project.editor.snap_enabled) { dx = Math.round(dx / sstep) * sstep; dy = Math.round(dy / sstep) * sstep }
@@ -598,11 +648,12 @@ export default function Canvas2D({ onGhostChange, showGhost, onNotice }) {
         if (typed && e.key === 'Enter') { e.preventDefault(); if (!commitTyped()) onNotice(t('typed_hint')); return }
         if (typed && e.key === 'Escape') { setTyped(''); return }
       }
+      if (tool === 'plots' && (e.key === 'Delete' || e.key === 'Backspace') && psel.line && plan) { e.preventDefault(); const lid = psel.line; edit((pr) => removeLine(pr, lid)); app.set({ plotSel: {} }); return }
       if (e.key === 'Delete' || e.key === 'Backspace') { if (selection.length) { e.preventDefault(); const sel = selection; edit((pr) => ({ ...pr, elements: deleteElements(pr.elements, sel) })) } return }
       if (e.key === 'Escape') { if (draft.length) setDraft([]); else if (selection.length) app.select([]); else app.set({ tool: 'select' }); return }
       if (e.key === 'Enter') { if (POLY_TOOLS.includes(tool)) finishPoly(); else if (tool === 'wall') setDraft([]); else if (tool === 'road') finishRoad(); return }
       if (mod) return
-      const map = { t: 'roomwiz', v: 'select', m: 'move', h: 'hand', w: 'wall', d: 'door', n: 'window', c: 'column', b: 'beam', f: 'floor', r: 'roof', s: 'stair', o: 'opening', g: 'room', x: 'delete', q: 'circle', a: 'arc', p: 'road', l: 'lamp', i: 'guide' }
+      const map = { t: 'roomwiz', v: 'select', m: 'move', h: 'hand', w: 'wall', d: 'door', n: 'window', c: 'column', b: 'beam', f: 'floor', r: 'roof', s: 'stair', o: 'opening', g: 'room', x: 'delete', q: 'circle', a: 'arc', p: 'road', l: 'lamp', i: 'guide', k: 'plots' }
       const nt = map[e.key.toLowerCase()]
       if (nt) { app.set({ tool: nt }); setDraft([]) }
     }
@@ -722,6 +773,12 @@ export default function Canvas2D({ onGhostChange, showGhost, onNotice }) {
 
   const cursorCss = tool === 'hand' || space.current || panning ? (panning ? 'grabbing' : 'grab') : tool === 'select' || tool === 'move' ? 'default' : 'crosshair'
 
+  if (plan && tool === 'plots') {
+    for (const c of cells) {
+      const s = toS([((c.rect.x0 + c.rect.x1) / 2) * um, ((c.rect.y0 + c.rect.y1) / 2) * um])
+      labels.push({ k: 'pl' + c.key, x: s[0], y: s[1], text: `${c.n}`, sub: `${Math.round(c.w * 10) / 10}×${Math.round(c.d * 10) / 10} m`, room: true, strong: psel.cell === c.key })
+    }
+  }
   return (
     <div ref={wrap} className="canvas-wrap" style={{ cursor: cursorCss }} onContextMenu={(e) => e.preventDefault()} data-testid="canvas-wrap">
       <Stage ref={stageRef} width={size.w} height={size.h}
@@ -740,6 +797,7 @@ export default function Canvas2D({ onGhostChange, showGhost, onNotice }) {
         </Layer>
         <Layer listening={false}>
           <Group x={view.x} y={view.y} scaleX={view.scale} scaleY={-view.scale}>
+            {plan && <PlanShapes plan={plan} cells={cells} um={um} k={view.scale} pal={pal} sel={psel} active={tool === 'plots'} specs={plan.plots || {}} />}
             {project.site && <SiteGuide site={project.site} k={view.scale} pal={pal} u={{ m: 1, cm: 100, mm: 1000, ft: 3.28084, in: 39.3701 }[unit]} />}
             {below.map((e) => <Elem key={e.id} e={e} byId={belowById} ext={belowExt} pal={pal} ghost />)}
             {here.filter((e) => e.type === 'floor' || e.type === 'room' || e.type === 'roof').map((e) => <Elem key={e.id} e={e} byId={byId} ext={ext} pal={pal} selected={selection.includes(e.id)} />)}
