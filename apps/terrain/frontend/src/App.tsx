@@ -1,4 +1,4 @@
-import type { TexRecord } from "./api";
+import { zoneTemplates, type TexRecord, type ZoneTemplate } from "./api";
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import MapCanvas, { type Mode, type Overlay, type Sel } from "./MapCanvas";
 import { analyze, parseTelemetry, syntheticSessions, type Session, type TStats } from "./telemetry";
@@ -13,7 +13,7 @@ import LevelsPanel from "./LevelsPanel";
 import { sampleZ } from "./render";
 import {
   BIOME_PRESETS, LINE_META, POINT_META, POI_META, SITE_META, ZONE_META, conflict, defaultProject, newBiome, newLine, newPoi, newPoint, newSite, newZone, polyArea, siteExt, sliceAndDice,
-  defaultAtmosphere, defaultLighting, defaultDerived, defaultDetail, defaultKit, newKitPiece, KIT_ROLES, type KitRole, defaultRoads, defaultWater, defaultSpecies, type DetailKind, type ScatterKind, defaultSurface, type Biome, type Candidate, type CellSpec, type Fall, type Lot, type Poi, type PoiKind, type RouteResult, type SimResult, type Material, type LineFeature, type LineKind, type PointFeature, type PointKind, type Preview, type Project, type Site, type SiteKind, type XY, type Zone, type ZoneLayer,
+  defaultAtmosphere, defaultLighting, defaultDerived, defaultDetail, defaultKit, newKitPiece, KIT_ROLES, type KitRole, defaultRoads, defaultWater, defaultSpecies, BUILTIN_MAT_COLORS, type ScatterSpecies, type DetailKind, type ScatterKind, defaultSurface, type Biome, type Candidate, type CellSpec, type Fall, type Lot, type Poi, type PoiKind, type RouteResult, type SimResult, type Material, type LineFeature, type LineKind, type PointFeature, type PointKind, type Preview, type Project, type Site, type SiteKind, type XY, type Zone, type ZoneLayer,
 } from "./types";
 
 function Num({ value, onChange, step = 1, min, max }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number }) {
@@ -210,6 +210,29 @@ export default function App() {
   };
   const setL = (patch: Partial<LineFeature>) => selLine && set((p) => Object.assign(p.lines.find((f) => f.id === selLine.id)!, patch));
   const setS = (patch: Partial<Site>) => selSite && set((p) => Object.assign(p.sites.find((f) => f.id === selSite.id)!, patch));
+  const [tpls, setTpls] = useState<ZoneTemplate[]>([]);
+  const [tplMsg, setTplMsg] = useState("");
+  useEffect(() => { zoneTemplates().then(setTpls).catch(() => setTpls([])); }, []);
+  /** يطبّق قالباً على المنطقة المحددة: مواد وكثافة وحدود، ويضيف أنواع النثر المقترحة (مرتبطة بموديلات منزّلة إن وُجدت). */
+  const applyTemplate = (tid: string, withSpecies: boolean) => {
+    const t = tpls.find((x) => x.id === tid); if (!t || !selZone) return;
+    const zid = selZone.id; const z = t.zone; let added = 0, linked = 0;
+    set((p) => {
+      for (const m of [z.mat_main, z.mat_second]) if (!p.materials.some((x) => x.id === m)) p.materials.push({ id: m, name: m, color: BUILTIN_MAT_COLORS[m] ?? "#808080", albedo: null, normal: null, roughness: null, height: null, pack: null, roughness_value: 0.9, tile_m: 10, detail_amp_m: null, detail_kind: null });
+      const zn = p.zones.find((f) => f.id === zid); if (!zn) return;
+      Object.assign(zn, { ...z, layer: z.layer as ZoneLayer, template: t.id, name: t.label });
+      if (!withSpecies) return;
+      p.scatter.enabled = true;
+      for (const sp of t.species) {
+        const id = `${t.id}_${sp.key}`;
+        if (p.scatter.species.some((s) => s.id === id)) continue;
+        const base = defaultSpecies(id, sp.kind);
+        p.scatter.species.push({ ...base, name: sp.name, layer: z.layer as ScatterSpecies["layer"], min_dist_m: sp.min_dist_m, scale_min: sp.scale[0], scale_max: sp.scale[1], max_slope_deg: sp.max_slope_deg, max_count: sp.max_count, model: sp.model });
+        added++; if (sp.model) linked++;
+      }
+    });
+    setTplMsg(withSpecies ? `طُبّق «${t.label}»: أُضيف ${added} نوع نثر${added ? ` (${linked} مرتبط بموديل منزَّل` + (added > linked ? `؛ للباقي نزّل موديلاً من مكتبة الطبيعة، مثلاً: ${t.species.filter((s) => !s.model).map((s) => s.search).join("، ")}` : "") + ")" : " (موجودة سابقاً)"}` : `طُبّق «${t.label}»`);
+  };
   const setZ = (patch: Partial<Zone>) => selZone && set((p) => Object.assign(p.zones.find((f) => f.id === selZone.id)!, patch));
   const setB = (patch: Partial<Biome>) => selBiome && set((p) => Object.assign(p.biomes.find((f) => f.id === selBiome.id)!, patch));
 
@@ -394,7 +417,7 @@ export default function App() {
     const fix = (v: string | null) => (v === id ? null : v);
     p.points.forEach((f) => { f.mat_low = fix(f.mat_low); f.mat_mid = fix(f.mat_mid); f.mat_high = fix(f.mat_high); });
     p.lines.forEach((f) => { f.mat_main = fix(f.mat_main); f.mat_edge = fix(f.mat_edge); });
-    p.sites.forEach((f) => { f.mat_ground = fix(f.mat_ground); }); p.zones.forEach((f) => { f.mat_main = fix(f.mat_main); }); p.biomes.forEach((f) => { f.mat_base = fix(f.mat_base); });
+    p.sites.forEach((f) => { f.mat_ground = fix(f.mat_ground); }); p.zones.forEach((f) => { f.mat_main = fix(f.mat_main); f.mat_second = fix(f.mat_second); }); p.biomes.forEach((f) => { f.mat_base = fix(f.mat_base); });
     p.paint.slope_material = fix(p.paint.slope_material); p.paint.snow_material = fix(p.paint.snow_material); p.paint.beach_material = fix(p.paint.beach_material);
     p.derived.convex_material = fix(p.derived.convex_material); p.derived.hollow_material = fix(p.derived.hollow_material); p.derived.wet_material = fix(p.derived.wet_material);
     if (p.paint.default_material === id) p.paint.default_material = p.materials[0]?.id ?? "grass";
@@ -573,7 +596,16 @@ export default function App() {
             <input className="title" value={selZone.name} onChange={(e) => setZ({ name: e.target.value })} />
             <Field label="النوع"><select value={selZone.layer} onChange={(e) => setZ({ layer: e.target.value as ZoneLayer })}>{(Object.keys(ZONE_META) as ZoneLayer[]).map((k) => <option key={k} value={k}>{ZONE_META[k].label}</option>)}</select></Field>
             <p className="hint">المساحة {(polyArea(selZone.polygon) / 1e6).toFixed(3)} كم² · اسحب المربعات الصفراء لتشكيلها.</p>
+            {tpls.length > 0 && <div className="tplbox">
+              <span className="hint">قالب جاهز (مواد + كثافة + أنواع نثر):</span>
+              <div className="kinds">{tpls.map((t) => <button key={t.id} className={selZone.template === t.id ? "on" : ""} title={t.hint} onClick={() => applyTemplate(t.id, true)}>{t.label}</button>)}</div>
+              {tplMsg && <p className="hint">{tplMsg}</p>}
+            </div>}
             <MatSel label="المادة" value={selZone.mat_main} mats={mats} onChange={(v) => setZ({ mat_main: v })} />
+            <MatSel label="مادة ثانية (بقع)" value={selZone.mat_second} mats={mats} onChange={(v) => setZ({ mat_second: v })} />
+            {selZone.mat_second && <>
+              <Field label="نسبة البقع (0–1)"><Num value={selZone.second_amount} step={0.05} min={0} max={1} onChange={(v) => setZ({ second_amount: Math.min(1, Math.max(0, v)) })} /></Field>
+              <Field label="حجم البقع (م)"><Num value={selZone.second_scale_m} step={5} min={2} max={2000} onChange={(v) => setZ({ second_scale_m: Math.min(2000, Math.max(2, v)) })} /></Field></>}
             <Field label="الكثافة (0–1)"><Num value={selZone.density} step={0.1} min={0} max={1} onChange={(v) => setZ({ density: Math.min(1, Math.max(0, v)) })} /></Field>
             <Field label="تدرّج الحافة (م)"><Num value={selZone.falloff_m} min={0} step={10} onChange={(v) => setZ({ falloff_m: Math.max(0, v) })} /></Field>
             {ZONE_META[selZone.layer].relief ? <>

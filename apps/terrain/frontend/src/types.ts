@@ -31,6 +31,7 @@ export interface Site {
 export interface Zone {
   id: string; name: string; layer: ZoneLayer; polygon: XY[]; density: number; falloff_m: number; max_slope_deg: number;
   min_elev_m: number | null; max_elev_m: number | null; patchiness: number; amplitude_m: number; wavelength_m: number; seed: number; mat_main: string | null;
+  template: string | null; mat_second: string | null; second_amount: number; second_scale_m: number;
 }
 export type PoiKind = "poi" | "landmark" | "player_start" | "boss" | "story" | "quest" | "dungeon" | "resource" | "fast_travel" | "enemy";
 export interface Poi {
@@ -303,7 +304,7 @@ export function newSite(kind: SiteKind, x: number, y: number, id: string, p: Pro
   };
 }
 export function newZone(layer: ZoneLayer, polygon: XY[], id: string): Zone {
-  return { id, name: ZONE_META[layer].label, layer, polygon, density: 0.8, falloff_m: 30, max_slope_deg: 30, min_elev_m: null, max_elev_m: null, patchiness: 0.3, amplitude_m: 1.5, wavelength_m: 20, seed: Math.floor(Math.random() * 9999) + 1, mat_main: ZONE_MATS[layer] };
+  return { id, name: ZONE_META[layer].label, layer, polygon, density: 0.8, falloff_m: 30, max_slope_deg: 30, min_elev_m: null, max_elev_m: null, patchiness: 0.3, amplitude_m: 1.5, wavelength_m: 20, seed: Math.floor(Math.random() * 9999) + 1, mat_main: ZONE_MATS[layer], template: null, mat_second: null, second_amount: 0.35, second_scale_m: 40 };
 }
 /** مسافة مركز موقع إلى نصف قطره المكافئ (للتحقق من التداخل محلياً؛ الخلفية هي المرجع). */
 export const siteExt = (s: Site) => (s.shape === "circle" ? s.diameter_m / 2 : Math.hypot(s.width_m, s.length_m) / 2);
@@ -339,3 +340,5 @@ export interface SimResult {
   view: { observers: number; bands_m: number[] | null; mean_far_m?: number; pois_seen: { id: string; name: string; kind: PoiKind; first_seen_at_m: number | null; first_seen_distance_m: number | null; ever_seen: boolean }[] };
   warnings: string[]; suggested_lod_distances_m: number[] | null;
 }
+
+export const BUILTIN_MAT_COLORS: Record<string, string> = { grass: "#5c8a3c", forest_floor: "#3d5a2a", rock: "#7b7468", snow: "#f2f5f7", sand: "#d8c690", mud: "#6b5338", gravel: "#9a9488", dirt: "#8b7355" };

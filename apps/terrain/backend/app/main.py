@@ -11,7 +11,7 @@ from .exporter import build_zip, normalize
 from .tiles import export_tiles, tile_plan
 from .routing import route, suggest_sites, lots_for_site
 from .gameplay import simulate, viewshed
-from . import texlib, glb as glb_mod, blendexport, savefile, levels as levels_mod, hdri as hdri_mod, models as models_mod, scatterdata
+from . import texlib, glb as glb_mod, blendexport, savefile, levels as levels_mod, hdri as hdri_mod, models as models_mod, scatterdata, zonetemplates
 
 app = FastAPI(title="TerrainForge")
 JOBS: dict = {}
@@ -52,6 +52,17 @@ def scatter_preview(p: Project, n: int = Query(257, ge=65, le=513), cap: int = Q
                     "count": 0 if a is None else int(len(a)), "min_dist_m": None if r.pts is None else round(float(r.pts["min_dist_m"]), 3),
                     "note": r.note, "data_b64": "" if a is None else base64.b64encode(a.tobytes()).decode()})
     return {"cols": scatterdata.COLS, "species": res}
+
+
+@app.get("/api/zone-templates")
+def zone_templates():
+    """قوالب المناطق + أنسب موديل منزَّل لكل نوع (إن وُجد) كي يرتبط النثر بالموديلات تلقائياً."""
+    cached = models_mod.cached()
+    out = []
+    for t in zonetemplates.TEMPLATES:
+        t2 = {**t, "species": [{**sp, "model": zonetemplates.pick_model(sp["kind"], sp["search"], cached)} for sp in t["species"]]}
+        out.append(t2)
+    return {"templates": out}
 
 
 @app.post("/api/profile")
