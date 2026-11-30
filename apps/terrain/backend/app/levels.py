@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, naturegd
 
 ROOT = "World_Game"
 
@@ -15,6 +15,15 @@ _GD = '''extends Node3D
 ## أعداء: مجموعة enemy_spawn، الزعيم: boss_spawn، اللاعب: player_start.
 ## (قديم) يُنشئ تصادماً لتضاريس المرحلة عند التشغيل. المرحلة تبدأ عند (0,0,0) وأبعادها في level.json.
 func _ready() -> void:
+	# نثر الطبيعة (MultiMesh + LOD + رياح) يُبنى تلقائياً من scatter/index.json إن وُجد.
+	var base := get_script().resource_path.get_base_dir()
+	var loader_path := base.get_base_dir() + "/tools/nature_loader.gd"
+	if ResourceLoader.exists(loader_path) and FileAccess.file_exists(base + "/scatter/index.json"):
+		var nat := Node3D.new()
+		nat.name = "Nature"
+		nat.set_script(load(loader_path))
+		add_child(nat)
+		nat.call("build", base, base.get_base_dir())
 	# التصادم يُولَّد عند الاستيراد (الاسم Terrain-col)؛ هذا احتياط إن لم يوجد.
 	for n in find_children("Terrain*", "MeshInstance3D", true, false):
 		var has_body := false
@@ -154,16 +163,19 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
                 if r.pts is None:
                     continue
                 a = scatterdata.select(r.pts, reg, lv.points or None)
-                blob, chunks = scatterdata.pack_chunks(a, project.world.chunk_size_m)
+                cell = scatterdata.CELL_M.get(r.sp.kind, 48.0)
+                blob, chunks = scatterdata.pack_chunks(a, cell)
                 if not len(a):
                     continue
                 nm = scatterdata.slug(r.sp, r.index)
                 z.writestr(f"{ROOT}/{folder}/scatter/{nm}.tfs", blob)
                 sc_idx.append({"file": f"{nm}.tfs", "id": r.sp.id, "kind": r.sp.kind, "model": r.sp.model, "count": int(len(a)),
-                               "scale": [r.sp.scale_min, r.sp.scale_max], "chunks": chunks})
+                               "scale": [r.sp.scale_min, r.sp.scale_max], "cell_m": cell, "chunks": chunks,
+                               **scatterdata.nature_params(project, r.sp.kind)})
             if sc_idx:
                 z.writestr(f"{ROOT}/{folder}/scatter/index.json", json.dumps({
-                    "format": "TFSC v1", "chunk_size_m": project.world.chunk_size_m, "columns": ["x", "y", "z", "yaw_rad", "scale"], "dtype": "float32 little-endian",
+                    "format": "TFSC v1", "quality": project.lighting.quality, "shadows": project.lighting.quality != "low", "wind": bool(project.wind.enabled),
+                    "columns": ["x", "y", "z", "yaw_rad", "scale"], "dtype": "float32 little-endian",
                     "header_bytes": 16, "godot_position": "Vector3(x, z, -y)", "rotation": "Y axis = yaw_rad", "species": sc_idx}, ensure_ascii=False, indent=1))
             sc_meta.append(sum(e["count"] for e in sc_idx))
             info = {"folder": folder, "id": lv.id, "name": lv.name or folder, "origin_m": [lv.x_m, lv.y_m], "boundary_m": [(px - lv.x_m, py - lv.y_m) for px, py in lv.points] if lv.points else None, "size_m": [lv.w_m, lv.h_m],
@@ -171,6 +183,7 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
             z.writestr(f"{ROOT}/{folder}/level.json", json.dumps(info, ensure_ascii=False, indent=2))
             meta.append(info)
         # لا project.godot ولا كاميرا نشطة: المجلد يُدمج في لعبتك مباشرة. كاميرا الطيران اختيارية للمعاينة فقط.
+        z.writestr(f"{ROOT}/tools/nature_loader.gd", naturegd.NATURE_GD)
         for rel, txt in wind_mod.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
         z.writestr(f"{ROOT}/tools/fly_camera.gd", godotenv.FLY_GD)
