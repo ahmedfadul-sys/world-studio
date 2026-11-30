@@ -11,7 +11,7 @@ from .exporter import build_zip, normalize
 from .tiles import export_tiles, tile_plan
 from .routing import route, suggest_sites, lots_for_site
 from .gameplay import simulate, viewshed
-from . import texlib, glb as glb_mod, blendexport, savefile, levels as levels_mod, hdri as hdri_mod
+from . import texlib, glb as glb_mod, blendexport, savefile, levels as levels_mod, hdri as hdri_mod, models as models_mod
 
 app = FastAPI(title="TerrainForge")
 JOBS: dict = {}
@@ -313,6 +313,37 @@ def hdri_file(aid: str, res: str):
     if not f.is_file():
         raise HTTPException(404, "الملف غير موجود")
     return FileResponse(f, media_type="application/octet-stream")
+
+
+# ───────────── موديلات الطبيعة (Poly Haven، CC0) ─────────────
+@app.get("/api/models/search")
+def models_search(q: str = "", category: str = "", limit: int = 24):
+    return {"results": _tex_call(models_mod.search, q, category, limit), "credit": models_mod.CREDIT}
+
+
+@app.post("/api/models/fetch")
+def models_fetch(req: dict):
+    """تنزيل (إن لزم) ثم تحسين لمستوى الجودة المطلوب؛ يعيد الوصف وتقرير التحسين."""
+    aid, q = str(req.get("id", "")), str(req.get("quality", "medium"))
+    rec = _tex_call(models_mod.fetch, aid)
+    try:
+        rep = models_mod.ensure_optimized(aid, q, req.get("kind"))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(422, f"تعذّر تحسين الموديل: {e}")
+    return {**rec, "report": rep}
+
+
+@app.get("/api/models/cache")
+def models_cache():
+    return {"items": models_mod.cached()}
+
+
+@app.get("/api/models/file/{aid}/{quality}")
+def models_file(aid: str, quality: str):
+    f = _tex_call(models_mod.lod_path, aid, quality)
+    if not f.is_file():
+        raise HTTPException(404, "الموديل غير محسَّن بعد")
+    return FileResponse(f, media_type="model/gltf-binary")
 
 
 @app.post("/api/save/pick")

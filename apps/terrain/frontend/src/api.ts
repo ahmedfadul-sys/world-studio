@@ -133,3 +133,20 @@ export async function hdriFetch(id: string, res: "1k" | "2k" = "1k"): Promise<Hd
   return r.json();
 }
 export const hdriFileUrl = (id: string, res: "1k" | "2k" = "1k") => `/api/hdri/file/${encodeURIComponent(id)}/${res}`;
+
+// ── موديلات الطبيعة (Poly Haven، CC0) ──
+export interface ModelHit { id: string; name: string; categories: string[]; kind: "tree" | "rock" | "plant" | "other"; thumb: string | null; page: string }
+export interface ModelReport { kind: string; quality: string; source_triangles: number; lods: { lod: number; triangles: number; vertices: number }[]; glb_bytes: number; height_m: number; radius_m: number; texture_max_px: number }
+export interface ModelRecord { id: string; name: string; authors: string[]; kind: ModelHit["kind"]; source_url: string; report: ModelReport }
+async function detail(r: Response): Promise<string> { return ((await r.json().catch(() => ({}))).detail as string) ?? `${r.status}`; }
+export async function modelSearch(q: string): Promise<{ results: ModelHit[]; credit: string }> {
+  const r = await fetch(`/api/models/search?q=${encodeURIComponent(q)}&limit=24`);
+  if (!r.ok) throw new Error(await detail(r));
+  return r.json();
+}
+export async function modelFetch(id: string, quality: string, kind?: string): Promise<ModelRecord> {
+  const r = await post("/api/models/fetch", { id, quality, kind });
+  if (!r.ok) throw new Error(await detail(r));
+  return r.json();
+}
+export const modelFileUrl = (id: string, quality: string) => `/api/models/file/${encodeURIComponent(id)}/${quality}`;
