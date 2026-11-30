@@ -1,12 +1,29 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { modelFileUrl, type ScatterPreviewSpecies } from "./api";
+import type { Wind } from "./types";
 
 /** مسافات التبديل بين مستويات التفاصيل (متر) وأقصى مدى للرسم، حسب نوع العنصر. فوق المدى الأخير لا يُرسم شيء. */
 export const LOD_RANGES: Record<string, [number, number, number]> = {
   tree: [70, 200, 520], rock: [45, 130, 320], bush: [30, 80, 180], grass: [12, 35, 80], prop: [40, 120, 300],
 };
 
+/** (ارتفاع مرجعي م، معامل الاهتزاز): مطابق لـ backend/app/wind.py وشادر Godot. */
+export const WIND_KIND: Record<string, [number, number]> = { tree: [10, 0.05], bush: [1.5, 0.12], grass: [0.6, 0.35] };
+const WIND_GLSL = `
+#ifdef USE_INSTANCING
+{
+  vec3 ip = vec3(instanceMatrix[3]);
+  float h = max(transformed.y, 0.0) / uRef;
+  float ph = ip.x * 0.13 + ip.z * 0.11;
+  float t = uTime * uSpeed;
+  float s = uStrength * (0.55 + 0.45 * sin(t + ph)) + uGust * 0.8 * max(0.0, sin(t * 0.37 + ph * 0.2)) + 0.12 * uStrength * sin(t * 2.3 + ph * 1.7);
+  vec3 d = vec3(uDir.x, 0.0, uDir.y) * h * h * uRef * uAmp * s;
+  mat3 R = mat3(instanceMatrix);
+  transformed += (transpose(R) * d) / dot(R[0], R[0]);
+}
+#endif
+`;
 interface Part { mesh: THREE.InstancedMesh; lod: number }
 interface Group { sp: ScatterPreviewSpecies; data: Float32Array; parts: Part[]; n: number; ranges: [number, number, number] }
 
@@ -27,6 +44,9 @@ export class ScatterView {
   private cache = new Map<string, Promise<THREE.BufferGeometry[][] | null>>();
   private owned: { geo: THREE.BufferGeometry; mats: THREE.Material[] }[] = [];
   private shared: THREE.Object3D[] = [];
+  private wu = { uTime: { value: 0 }, uDir: { value: new THREE.Vector2(0, 0) }, uStrength: { value: 0 }, uGust: { value: 0 }, uSpeed: { value: 1 } };
+  private patched = new Map<THREE.Material, { kind: string; uRef: { value: number }; uAmp: { value: number } }>();
+  private wind: Wind | null = null;
 
   constructor() { this.group.name = "Scatter"; }
 
@@ -77,6 +97,7 @@ export class ScatterView {
           const im = new THREE.InstancedMesh(geo, mat, n);
           im.count = 0; im.frustumCulled = false; im.castShadow = shadows && k === 0; im.receiveShadow = k === 0;
           im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          this.patch(mat, sp.kind);
           this.group.add(im); parts.push({ mesh: im, lod: k });
           this.owned.push({ geo, mats: mod ? [] : [mat] });
         }
@@ -85,7 +106,33 @@ export class ScatterView {
       this.total += n;
     }
     this.forced = true;
+    if (this.wind) this.setWind(this.wind);
   }
+
+  private patch(mat: THREE.Material, kind: string) {
+    const k = WIND_KIND[kind];
+    if (!k || this.patched.has(mat)) return;
+    const rec = { kind, uRef: { value: k[0] }, uAmp: { value: k[1] } };
+    this.patched.set(mat, rec);
+    const wu = this.wu;
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, wu, { uRef: rec.uRef, uAmp: rec.uAmp });
+      sh.vertexShader = "uniform float uTime, uStrength, uGust, uSpeed, uRef, uAmp; uniform vec2 uDir;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n" + WIND_GLSL);
+    };
+    mat.customProgramCacheKey = () => "tfwind";
+    mat.needsUpdate = true;
+  }
+
+  /** إعدادات الرياح الحية (اتجاه = نحو؛ شرق = sin، شمال = cos، وفي three: z = −شمال). */
+  setWind(w: Wind) {
+    this.wind = w;
+    const a = (w.direction_deg * Math.PI) / 180, on = w.enabled ? 1 : 0;
+    this.wu.uDir.value.set(Math.sin(a), -Math.cos(a));
+    this.wu.uStrength.value = w.strength * on; this.wu.uGust.value = w.gust * on; this.wu.uSpeed.value = w.speed;
+    const mul: Record<string, number> = { tree: w.tree_sway, bush: w.bush_sway, grass: w.grass_sway };
+    this.patched.forEach((r) => { r.uAmp.value = WIND_KIND[r.kind][1] * (mul[r.kind] ?? 1); });
+  }
+  setTime(sec: number) { this.wu.uTime.value = sec; }
 
   setExag(e: number) { this.exag = e; this.forced = true; }
   setRange(r: number) { this.range = r; this.forced = true; }
@@ -132,6 +179,6 @@ export class ScatterView {
         mt.dispose();
       });
     });
-    this.group.clear(); this.groups = []; this.owned = []; this.shared = []; this.total = this.drawn = 0;
+    this.patched.clear(); this.group.clear(); this.groups = []; this.owned = []; this.shared = []; this.total = this.drawn = 0;
   }
 }

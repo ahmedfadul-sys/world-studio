@@ -435,6 +435,22 @@ class Lighting(BaseModel):
     ambient_energy: float = Field(1.0, ge=0, le=4)
 
 
+class Wind(BaseModel):
+    """رياح العالم: تؤثر في اهتزاز الأشجار والشجيرات والأعشاب، وتحرّك الغبار والأوراق المتساقطة. تُصدَّر جاهزة إلى Godot (wind/)."""
+    enabled: bool = True
+    direction_deg: float = Field(250.0, ge=0, le=360)         # اتجاه هبوب الرياح (نحو)، من الشمال مع عقارب الساعة
+    strength: float = Field(0.5, ge=0, le=1)
+    gust: float = Field(0.4, ge=0, le=1)                      # شدة العصفات المتقطعة فوق الرياح الأساسية
+    speed: float = Field(1.2, ge=0.1, le=4)                   # سرعة الاهتزاز
+    tree_sway: float = Field(1.0, ge=0, le=3)
+    bush_sway: float = Field(1.0, ge=0, le=3)
+    grass_sway: float = Field(1.0, ge=0, le=3)
+    leaves: bool = True
+    leaves_amount: int = Field(120, ge=0, le=400)             # أوراق متساقطة حول اللاعب (حد أقصى صغير لأجهزة 4 جيجا)
+    dust: bool = True
+    dust_amount: int = Field(150, ge=0, le=400)
+
+
 class ExportSettings(BaseModel):
     resolution: Literal[513, 1025, 2049, 4097] = 1025        # صورة واحدة: الضلع الأطول
     mask_px: Literal[513, 1025, 2049] = 1025                  # دقة أقنعة الغطاء النباتي
@@ -481,6 +497,7 @@ class Project(BaseModel):
     derived: Derived = Derived()                              # اختياري في الملفات القديمة
     surface: Surface = Surface()                              # اختياري في الملفات القديمة
     atmosphere: Atmosphere = Atmosphere()                     # اختياري في الملفات القديمة (تُملأ بالقيم الافتراضية)
+    wind: Wind = Wind()                                       # رياح وغبار وأوراق
     lighting: Lighting = Lighting()                           # إضاءة HDRI وجودة التصدير إلى Godot
     levels: List[Level] = []                                  # اختياري في الملفات القديمة: تقسيم العالم إلى مراحل
     export: ExportSettings = ExportSettings()
