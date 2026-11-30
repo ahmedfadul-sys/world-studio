@@ -46,3 +46,26 @@ def test_export_writes_scatter(tmp_path):
     f = next(n for n in names if n.endswith(".tfs"))
     assert sd.unpack(z.read(f)).max() < 600
     assert all(m["scatter_instances"] > 0 for m in r["levels"])
+
+
+def test_export_has_nature_loader_and_index_params(tmp_path):
+    from app import levels as L
+    p = proj(); p.lighting.quality = "low"; p.levels = [Level(id="a", x_m=0, y_m=0, w_m=500, h_m=500)]
+    out = tmp_path / "w.zip"; L.export_levels(p, str(out), 65, 256)
+    z = zipfile.ZipFile(out)
+    assert "World_Game/tools/nature_loader.gd" in z.namelist()
+    assert "nature_loader.gd" in z.read("World_Game/Level1/level.gd").decode()
+    idx = json.loads(z.read("World_Game/Level1/scatter/index.json"))
+    sp = idx["species"][0]
+    assert idx["quality"] == "low" and idx["shadows"] is False and sp["cell_m"] == 64.0
+    assert sp["lod_ranges_m"] == [42.0, 120.0, 312.0] and sp["ref_height_m"] == 10.0 and sp["wind_amp"] > 0
+    assert all(c["count"] > 0 for c in sp["chunks"])
+
+
+def test_godot_scripts_parse():
+    import pytest
+    pytest.importorskip("gdtoolkit")
+    from gdtoolkit.parser import parser
+    from app import naturegd, wind, levels, godotenv
+    for src in (naturegd.NATURE_GD, levels._GD, wind.particles_gd(Project()), godotenv.FLY_GD):
+        parser.parse(src)

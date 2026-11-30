@@ -21,6 +21,20 @@ COLS = 5
 PREVIEW_CAP = 4000          # أقصى نسخ لكل نوع في المعاينة (يرفع التباعد بالتساوي بدل قصّ عشوائي)
 
 
+CELL_M = {"tree": 64.0, "rock": 48.0, "bush": 32.0, "grass": 32.0, "prop": 48.0}      # حجم خلية MultiMesh = وحدة تبديل LOD (Godot يبدّل المستوى لكل MultiMeshInstance3D لا لكل نسخة)
+LOD_RANGES = {"tree": (70, 200, 520), "rock": (45, 130, 320), "bush": (30, 80, 180), "grass": (12, 35, 80), "prop": (40, 120, 300)}   # مطابقة للمعاينة
+RANGE_Q = {"low": 0.6, "medium": 1.0, "high": 1.3}
+
+
+def nature_params(project, kind: str) -> dict:
+    """مدى الرؤية لكل مستوى (يتبع جودة التصدير) وإعدادات الاهتزاز لهذا النوع."""
+    from . import wind as wind_mod
+    f = RANGE_Q.get(project.lighting.quality, 1.0)
+    ref, amp = wind_mod.KIND.get(kind, (1.0, 0.0))
+    mul = {"tree": project.wind.tree_sway, "bush": project.wind.bush_sway, "grass": project.wind.grass_sway}.get(kind, 0.0)
+    return {"lod_ranges_m": [round(v * f, 1) for v in LOD_RANGES.get(kind, LOD_RANGES["tree"])], "ref_height_m": ref, "wind_amp": round(amp * mul, 4)}
+
+
 @dataclass
 class SpeciesPoints:
     index: int
