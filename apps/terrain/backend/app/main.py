@@ -11,7 +11,7 @@ from .exporter import build_zip, normalize
 from .tiles import export_tiles, tile_plan
 from .routing import route, suggest_sites, lots_for_site
 from .gameplay import simulate, viewshed
-from . import texlib, glb as glb_mod, blendexport, savefile, levels as levels_mod, hdri as hdri_mod, models as models_mod
+from . import texlib, glb as glb_mod, blendexport, savefile, levels as levels_mod, hdri as hdri_mod, models as models_mod, scatterdata
 
 app = FastAPI(title="TerrainForge")
 JOBS: dict = {}
@@ -38,6 +38,20 @@ def preview(req: PreviewRequest):
         pt, _ = paint(p, eng, Z, xs, ys)
         out["color_b64"] = base64.b64encode(colors_rgb(p, pt).tobytes()).decode()
     return out
+
+
+@app.post("/api/scatter-preview")
+def scatter_preview(p: Project, n: int = Query(257, ge=65, le=513), cap: int = Query(scatterdata.PREVIEW_CAP, ge=50, le=20000)):
+    """مواضع النثر للمعاينة ثلاثية الأبعاد: float32 (x,y,z,yaw_rad,scale) مشفّرة base64 لكل نوع."""
+    _check(p, 257)
+    res = []
+    for r in scatterdata.compute(p, n, cap):
+        sp = r.sp
+        a = scatterdata.stack(r.pts) if r.pts is not None else None
+        res.append({"id": sp.id, "name": sp.name, "kind": sp.kind, "model": sp.model, "scale": [sp.scale_min, sp.scale_max],
+                    "count": 0 if a is None else int(len(a)), "min_dist_m": None if r.pts is None else round(float(r.pts["min_dist_m"]), 3),
+                    "note": r.note, "data_b64": "" if a is None else base64.b64encode(a.tobytes()).decode()})
+    return {"cols": scatterdata.COLS, "species": res}
 
 
 @app.post("/api/profile")

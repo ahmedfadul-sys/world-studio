@@ -1,0 +1,99 @@
+"""بيانات النثر للمعاينة والتصدير: حساب المواضع مرة واحدة، ثم تعبئتها بصيغة ثنائية مدمجة مقسّمة إلى قطع (Chunks).
+
+الصيغة (.tfs): رأس 16 بايت «TFSC» + u32 إصدار(1) + u32 عدد النسخ + u32 عدد الأعمدة(5)، ثم float32 صغير النهاية لكل نسخة:
+x, y, z, yaw_rad, scale. الإحداثيات نسبية لزاوية المرحلة الجنوبية الغربية (x شرق، y شمال، z ارتفاع) والنسخ مرتبة حسب القطعة؛
+فتُقرأ كل قطعة بمدى متصل واحد (offset/count في index.json) لتغذية MultiMesh واحد لكل قطعة.
+في Godot: Vector3(x, z, -y) ودوران حول Y بزاوية yaw_rad.
+"""
+from __future__ import annotations
+import struct
+from dataclasses import dataclass
+from typing import List, Optional, Sequence
+
+import numpy as np
+
+from .buildinfo import generate_masks, ascii_slug
+from .terrain import grid_axes, engine_for
+from .scatter import place as scatter_place
+
+MAGIC = b"TFSC"
+COLS = 5
+PREVIEW_CAP = 4000          # أقصى نسخ لكل نوع في المعاينة (يرفع التباعد بالتساوي بدل قصّ عشوائي)
+
+
+@dataclass
+class SpeciesPoints:
+    index: int
+    sp: object
+    pts: Optional[dict]
+    note: Optional[str] = None
+
+
+def compute(project, n: int = 257, cap: Optional[int] = None) -> List[SpeciesPoints]:
+    """مواضع كل الأنواع على كامل العالم. cap يقلّص max_count لكل نوع (للمعاينة)."""
+    out: List[SpeciesPoints] = []
+    if not (project.scatter.enabled and project.scatter.species):
+        return out
+    w = project.world
+    eng = engine_for(project, n)
+    xs, ys = grid_axes(w.size_x_m, w.size_y_m, n)
+    Z = eng.grid(xs, ys)
+    _, dens = generate_masks(project, eng, Z, xs, ys)
+    layer_d: dict = {}
+    for zn in project.zones:
+        if zn.id in dens:
+            layer_d[zn.layer] = np.maximum(layer_d.get(zn.layer, 0.0), dens[zn.id])
+    for i, sp in enumerate(project.scatter.species):
+        d = layer_d.get(sp.layer)
+        if d is None:
+            out.append(SpeciesPoints(i, sp, None, "لا توجد منطقة نباتات بهذه الطبقة"))
+            continue
+        use = sp.model_copy(update={"max_count": min(sp.max_count, cap)}) if cap and sp.max_count > cap else sp
+        pts = scatter_place(use, d, Z, xs, ys)
+        out.append(SpeciesPoints(i, sp, pts, None if pts is not None else "لا مواضع صالحة (تحقق من الميل والارتفاع والكثافة)"))
+    return out
+
+
+def stack(pts: dict) -> np.ndarray:
+    """مصفوفة (n,5) float32: x,y,z,yaw_rad,scale."""
+    return np.stack([pts["x"], pts["y"], pts["z"], np.radians(pts["yaw_deg"]), pts["scale"]], axis=1).astype("<f4")
+
+
+def select(pts: dict, region: Sequence[float], poly=None) -> np.ndarray:
+    """نسخ داخل المستطيل (x0,y0,x1,y1) وداخل المضلع إن وُجد، بإحداثيات نسبية لزاوية المستطيل."""
+    a = stack(pts)
+    x0, y0, x1, y1 = region
+    keep = (a[:, 0] >= x0) & (a[:, 0] < x1) & (a[:, 1] >= y0) & (a[:, 1] < y1)
+    if poly:
+        from .glb import _in_poly
+        keep &= np.asarray(_in_poly(a[:, 0].astype(float), a[:, 1].astype(float), np.asarray(poly, float)), bool)
+    a = a[keep].copy()
+    a[:, 0] -= x0
+    a[:, 1] -= y0
+    return a
+
+
+def pack_chunks(a: np.ndarray, chunk_m: float):
+    """يرتّب (n,5) حسب القطعة ويعيد (bytes, chunks) حيث chunks = [{cx,cy,offset,count}]."""
+    if len(a) == 0:
+        return MAGIC + struct.pack("<III", 1, 0, COLS), []
+    cs = max(float(chunk_m), 1.0)
+    cx, cy = (a[:, 0] // cs).astype(np.int64), (a[:, 1] // cs).astype(np.int64)
+    order = np.lexsort((cx, cy))
+    a, cx, cy = a[order], cx[order], cy[order]
+    key = cy * 1_000_003 + cx
+    edges = np.flatnonzero(np.diff(key)) + 1
+    starts = np.concatenate([[0], edges]); ends = np.concatenate([edges, [len(a)]])
+    chunks = [{"cx": int(cx[s]), "cy": int(cy[s]), "offset": int(s), "count": int(e - s)} for s, e in zip(starts, ends)]
+    return MAGIC + struct.pack("<III", 1, len(a), COLS) + a.astype("<f4").tobytes(), chunks
+
+
+def unpack(data: bytes) -> np.ndarray:
+    if data[:4] != MAGIC:
+        raise ValueError("ليس ملف TFSC")
+    ver, n, cols = struct.unpack("<III", data[4:16])
+    return np.frombuffer(data, "<f4", count=n * cols, offset=16).reshape(n, cols)
+
+
+def slug(sp, i: int) -> str:
+    return f"{i:02d}_{ascii_slug(sp.id) or 'sp'}"

@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata
 
 ROOT = "World_Game"
 
@@ -122,6 +122,9 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
     sky_note = ""
     if project.lighting.hdri and lt["file"] is None:
         sky_note = f"تنبيه: السماء {project.lighting.hdri} غير منزّلة على هذا الجهاز؛ استُعملت سماء افتراضية. نزّلها من تبويب الإضاءة ثم أعد التصدير."
+    progress("حساب مواضع النباتات والصخور", 0.0)
+    sc_all = scatterdata.compute(project, min(max(project.export.mask_px, 257), 1025))
+    sc_meta = []
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
         for i, lv in enumerate(project.levels):
             folder = level_folder(i)
@@ -146,8 +149,25 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
                 pass
             z.writestr(f"{ROOT}/{folder}/{folder}.tscn", tscn(folder, lv.w_m, lv.h_m, (zmin + zmax) / 2, mk, lt, size_max))
             z.writestr(f"{ROOT}/{folder}/level.gd", _GD)
+            sc_idx = []
+            for r in sc_all:
+                if r.pts is None:
+                    continue
+                a = scatterdata.select(r.pts, reg, lv.points or None)
+                blob, chunks = scatterdata.pack_chunks(a, project.world.chunk_size_m)
+                if not len(a):
+                    continue
+                nm = scatterdata.slug(r.sp, r.index)
+                z.writestr(f"{ROOT}/{folder}/scatter/{nm}.tfs", blob)
+                sc_idx.append({"file": f"{nm}.tfs", "id": r.sp.id, "kind": r.sp.kind, "model": r.sp.model, "count": int(len(a)),
+                               "scale": [r.sp.scale_min, r.sp.scale_max], "chunks": chunks})
+            if sc_idx:
+                z.writestr(f"{ROOT}/{folder}/scatter/index.json", json.dumps({
+                    "format": "TFSC v1", "chunk_size_m": project.world.chunk_size_m, "columns": ["x", "y", "z", "yaw_rad", "scale"], "dtype": "float32 little-endian",
+                    "header_bytes": 16, "godot_position": "Vector3(x, z, -y)", "rotation": "Y axis = yaw_rad", "species": sc_idx}, ensure_ascii=False, indent=1))
+            sc_meta.append(sum(e["count"] for e in sc_idx))
             info = {"folder": folder, "id": lv.id, "name": lv.name or folder, "origin_m": [lv.x_m, lv.y_m], "boundary_m": [(px - lv.x_m, py - lv.y_m) for px, py in lv.points] if lv.points else None, "size_m": [lv.w_m, lv.h_m],
-                    "z_min_m": zmin, "z_max_m": zmax, "enemy_spawns": sum(m["kind"] == "enemy" for m in mk), "bosses": sum(m["kind"] == "boss" for m in mk), "vertices": rep["vertices"], "triangles": rep["triangles"]}
+                    "z_min_m": zmin, "z_max_m": zmax, "enemy_spawns": sum(m["kind"] == "enemy" for m in mk), "bosses": sum(m["kind"] == "boss" for m in mk), "vertices": rep["vertices"], "triangles": rep["triangles"], "scatter_instances": sc_meta[-1]}
             z.writestr(f"{ROOT}/{folder}/level.json", json.dumps(info, ensure_ascii=False, indent=2))
             meta.append(info)
         # لا project.godot ولا كاميرا نشطة: المجلد يُدمج في لعبتك مباشرة. كاميرا الطيران اختيارية للمعاينة فقط.
