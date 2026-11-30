@@ -155,3 +155,14 @@ export interface ScatterPreviewSpecies { id: string; name: string; kind: string;
 export async function scatterPreview(project: Project, signal?: AbortSignal): Promise<{ cols: number; species: ScatterPreviewSpecies[] }> {
   return (await post(`/api/scatter-preview`, project, signal)).json();
 }
+
+export interface ZoneTemplateSpecies { key: string; name: string; kind: "tree" | "bush" | "rock" | "grass" | "prop"; min_dist_m: number; scale: [number, number]; max_slope_deg: number; max_count: number; search: string; model: string | null }
+export interface ZoneTemplate {
+  id: string; label: string; hint: string; species: ZoneTemplateSpecies[];
+  zone: { layer: string; density: number; falloff_m: number; max_slope_deg: number; patchiness: number; min_elev_m: number | null; max_elev_m: number | null; mat_main: string; mat_second: string; second_amount: number; second_scale_m: number };
+}
+export async function zoneTemplates(): Promise<ZoneTemplate[]> {
+  const r = await fetch("/api/zone-templates");
+  if (!r.ok) throw new Error(await detail(r));
+  return (await r.json()).templates;
+}

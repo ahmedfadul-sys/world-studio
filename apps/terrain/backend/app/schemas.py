@@ -342,6 +342,10 @@ class Zone(BaseModel):
     wavelength_m: float = Field(20.0, gt=0)
     seed: int = 1
     mat_main: Optional[str] = None
+    template: Optional[str] = None                            # قالب المنطقة الذي طُبّق (للعرض فقط)
+    mat_second: Optional[str] = None                          # مادة ثانية تظهر بقع داخل المنطقة (سهل: عشب + طين)
+    second_amount: float = Field(0.35, ge=0, le=1)            # نسبة تغطيتها التقريبية
+    second_scale_m: float = Field(40.0, ge=2, le=2000)        # حجم البقع بالمتر
 
 
 class Fall(BaseModel):

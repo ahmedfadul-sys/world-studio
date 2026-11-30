@@ -127,7 +127,14 @@ def paint(project, eng, Z, xs, ys, densities: Dict[str, np.ndarray] = None, deri
             d = (densities or {}).get(z.id)
             if d is None:
                 d = poly_weight_grid(z.polygon, xs, ys, z.falloff_m) * z.density
-            pt.over(d, {z.mat_main: 1.0})
+            if ok(z.mat_second) and z.second_amount > 0:
+                X, Y = xs[None, :], ys[:, None]
+                n = (fbm(X, Y, 1.0 / z.second_scale_m, 3, z.seed + 53) + 1.0) / 2.0
+                t, w = float(np.quantile(n, 1.0 - z.second_amount)), 0.3 * float(n.std()) + 1e-6   # العتبة بالمئين فتطابق النسبة المطلوبة تقريباً
+                a2 = S(t - w, t + w, n)
+                pt.over(d, {z.mat_main: 1.0 - a2, z.mat_second: a2})
+            else:
+                pt.over(d, {z.mat_main: 1.0})
     # خطوط
     for i, (typ, f) in enumerate(eng.stages):
         if typ != "line" or not (ok(f.mat_main) or ok(f.mat_edge)):
