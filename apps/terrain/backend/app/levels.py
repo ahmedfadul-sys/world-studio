@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod
 
 ROOT = "World_Game"
 
@@ -153,10 +153,29 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
         # لا project.godot ولا كاميرا نشطة: المجلد يُدمج في لعبتك مباشرة. كاميرا الطيران اختيارية للمعاينة فقط.
         z.writestr(f"{ROOT}/tools/fly_camera.gd", godotenv.FLY_GD)
         z.writestr(f"{ROOT}/tools/FlyCam.tscn", godotenv.FLY_TSCN.replace("{ROOT}", ROOT))
+        credits = []
         if lt["file"] is not None:
             z.writestr(f"{ROOT}/sky/{lt['file'].name}", lt["file"].read_bytes())
-            z.writestr(f"{ROOT}/CREDITS.txt", "SKY CREDITS (CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/)\n\n"
-                       f"- {lt['hdri']['name']} [polyhaven/{lt['hdri']['id']}] — {lt['hdri']['source_url']} — {', '.join(lt['hdri']['authors']) or 'n/a'}\n{hdri_mod.CREDIT}\n")
+            credits.append(f"- sky: {lt['hdri']['name']} [polyhaven/{lt['hdri']['id']}] — {lt['hdri']['source_url']} — {', '.join(lt['hdri']['authors']) or 'n/a'}")
+        used_models, missing_models = {}, []
+        for sp in project.scatter.species:
+            if sp.model and sp.model not in used_models:
+                rec = models_mod.record(sp.model)
+                try:
+                    rep = models_mod.ensure_optimized(sp.model, project.lighting.quality) if rec else None
+                except Exception:   # noqa: BLE001
+                    rep = None
+                if not rec or not rep:
+                    missing_models.append(sp.model)
+                    continue
+                used_models[sp.model] = rep
+                z.writestr(f"{ROOT}/nature/{sp.model}/{sp.model}.glb", models_mod.lod_path(sp.model, project.lighting.quality).read_bytes())
+                z.writestr(f"{ROOT}/nature/{sp.model}/info.json", json.dumps({"id": sp.model, "kind": rep["kind"], "lods": rep["lods"], "height_m": rep["height_m"], "radius_m": rep["radius_m"], "meshes": "lod0_*, lod1_*, lod2_* داخل الملف"}, ensure_ascii=False, indent=1))
+                credits.append(f"- model: {rec['name']} [polyhaven/{rec['id']}] — {rec['source_url']} — {', '.join(rec['authors']) or 'n/a'}")
+        if missing_models:
+            sky_note = (sky_note + " | " if sky_note else "") + "موديلات غير منزّلة على هذا الجهاز وتخطّاها التصدير: " + ", ".join(missing_models)
+        if credits:
+            z.writestr(f"{ROOT}/CREDITS.txt", "CREDITS (CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/)\n\n" + "\n".join(credits) + f"\n\n{hdri_mod.CREDIT}\n{models_mod.CREDIT}\n")
         z.writestr(f"{ROOT}/world_levels.json", json.dumps({"world_size_m": [project.world.size_x_m, project.world.size_y_m], "levels": meta}, ensure_ascii=False, indent=2))
         z.writestr(f"{ROOT}/README.txt", "الدمج في لعبتك: انسخ مجلد World_Game إلى مشروع Godot الخاص بك (بجوار project.godot) ثم افتح LevelN/LevelN.tscn أو أنشئه (Instance) داخل مشاهدك.\n"
                    "المرحلة تحمل شمسها وبيئتها (WorldEnvironment) وسماءها؛ إن كان في لعبتك بيئة/شمس خاصة فاحذف العقدتين Sun وWorldEnvironment من المرحلة.\n"
@@ -164,4 +183,4 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
                    f"جودة التصدير: {project.lighting.quality}. للمطابقة ضبط المشروع (إعدادات المشروع ← Rendering): {godotenv.quality_profile(project.lighting.quality)['hint']}\n"
                    + (sky_note + "\n" if sky_note else "") +
                    "كل مرحلة تبدأ من (0,0,0): X شرقاً و -Z شمالاً. موضعها في العالم الواحد في world_levels.json.\n")
-    return {"levels": meta, "quality": project.lighting.quality, "sky": lt["hdri"]["id"] if lt["hdri"] else None, "note": sky_note or None}
+    return {"levels": meta, "quality": project.lighting.quality, "sky": lt["hdri"]["id"] if lt["hdri"] else None, "note": sky_note or None, "models": sorted(used_models)}

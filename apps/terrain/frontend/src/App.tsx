@@ -7,6 +7,7 @@ import { download, exportCapabilities, exportZip, fetchPreview, fetchProfile, jo
 const World3D = lazy(() => import("./World3D"));
 const PerfBench = lazy(() => import("./PerfBench"));      // three.js يُحمَّل عند فتح المعاينة فقط
 import LightingPanel from "./LightingPanel";
+import ModelBrowser from "./ModelBrowser";
 import TexBrowser from "./TexBrowser";
 import LevelsPanel from "./LevelsPanel";
 import { sampleZ } from "./render";
@@ -343,6 +344,7 @@ export default function App() {
       p.water = { ...defaultWater(), ...(p.water ?? {}) };
       p.detail = { ...defaultDetail(), ...(p.detail ?? {}) };
       p.scatter = { enabled: true, species: [], ...((p.scatter ?? {}) as Partial<Project["scatter"]>) };
+      p.scatter.species = p.scatter.species.map((sp) => ({ ...sp, model: sp.model ?? null }));        // ملفات قديمة بلا موديل
       p.derived = { ...defaultDerived(), ...(p.derived ?? {}) };
       p.surface = { ...defaultSurface(), ...(p.surface ?? {}) };
       p.materials = (p.materials ?? []).map((m) => ({ roughness: null, height: null, pack: null, roughness_value: 0.9, detail_amp_m: null, detail_kind: null, ...(m as Partial<Material>) } as Material));   // ملفات قديمة بلا PBR
@@ -895,6 +897,7 @@ export default function App() {
           </div>
           {selSp && <div className="editor">
             <label className="field"><span>الاسم</span><input value={selSp.name} onChange={(e) => setSp({ name: e.target.value })} /></label>
+            <ModelBrowser kind={selSp.kind} current={selSp.model} quality={project.lighting.quality} onPick={(m) => setSp({ model: m.id, name: selSp.name === selSp.id || !selSp.name ? m.name : selSp.name })} onClear={() => setSp({ model: null })} />
             <Field label="طبقة الكثافة"><select value={selSp.layer} onChange={(e) => setSp({ layer: e.target.value as typeof selSp.layer })}>
               {(["forest", "shrubs", "grass", "flowers", "reeds", "rocks", "farmland"] as const).map((l) => <option key={l} value={l}>{l}</option>)}</select></Field>
             <Field label="أدنى مسافة بين نسختين (م)"><Num value={selSp.min_dist_m} step={0.5} min={0.3} max={500} onChange={(v) => setSp({ min_dist_m: Math.min(500, Math.max(0.3, v)) })} /></Field>
