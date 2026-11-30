@@ -371,6 +371,20 @@ def models_file(aid: str, quality: str):
     return FileResponse(f, media_type="model/gltf-binary")
 
 
+@app.get("/api/models/impostor/{aid}")
+def models_impostor_get(aid: str):
+    p = _tex_call(models_mod.impostor_path, aid)
+    if not p.is_file():
+        raise HTTPException(404, "لا توجد صورة بعيدة بعد")
+    return FileResponse(p, media_type="image/png")
+
+
+@app.post("/api/models/impostor/{aid}")
+async def models_impostor_put(aid: str, request: Request):
+    data = await request.body()
+    return _tex_call(models_mod.save_impostor, aid, data)
+
+
 @app.post("/api/save/pick")
 def save_pick(req: dict):
     """يفتح نافذة «حفظ باسم» أصلية على جهاز المستخدم."""

@@ -147,5 +147,15 @@ def optimize_gltf(src: Path, dst: Path, kind: str, quality: str) -> dict:
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(data)
     size = hi - lo
-    return {"kind": kind, "quality": quality, "source_triangles": int(total), "lods": stats, "glb_bytes": len(data),
+    H = float(size[1])
+    col = {}
+    if kind == "tree" and H > 0:
+        V = allv + shift
+        band = V[(V[:, 1] >= 0.05 * H) & (V[:, 1] <= min(0.2 * H, 2.5))]            # منطقة الجذع (قبل التاج)
+        if len(band) < 8:                                                            # جذع بلا رؤوس وسطية (أسطوانة بسيطة): نأخذ أخفض الرؤوس
+            band = V[V[:, 1] <= max(0.15 * H, 0.3)]
+        if len(band) >= 8:
+            rr = np.hypot(band[:, 0] - np.median(band[:, 0]), band[:, 2] - np.median(band[:, 2]))
+            col = {"collider_radius_m": round(float(min(max(np.percentile(rr, 75), 0.15), 2.5)), 3), "collider_height_m": round(min(H, 8.0), 3)}
+    return {**col, "kind": kind, "quality": quality, "source_triangles": int(total), "lods": stats, "glb_bytes": len(data),
             "height_m": round(float(size[1]), 3), "radius_m": round(float(max(size[0], size[2]) / 2), 3), "texture_max_px": tex_px}

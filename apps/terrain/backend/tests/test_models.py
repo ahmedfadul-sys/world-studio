@@ -89,3 +89,52 @@ def test_export_includes_models_and_credits(env, monkeypatch, tmp_path):
     assert "World_Game/nature/rock_a/rock_a.glb" in names and "World_Game/nature/rock_a/info.json" in names
     assert "rock_a" in z.read("World_Game/CREDITS.txt").decode() and r["models"] == ["rock_a"]
     assert r["note"] and "missing_one" in r["note"]
+
+
+def _tree_gltf(tmp_path):
+    trunk = trimesh.creation.cylinder(radius=0.4, height=4.0, sections=16)
+    trunk.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0])); trunk.apply_translation([0, 2.0, 0])
+    crown = trimesh.creation.icosphere(subdivisions=3, radius=3.0); crown.apply_translation([0, 7.0, 0])
+    sc = trimesh.Scene(); sc.add_geometry(trunk, geom_name="trunk"); sc.add_geometry(crown, geom_name="crown")
+    p = tmp_path / "tree.glb"; p.write_bytes(sc.export(file_type="glb")); return p
+
+
+def test_trunk_collider_from_geometry(tmp_path):
+    from app import optimize
+    rep = optimize.optimize_gltf(_tree_gltf(tmp_path), tmp_path / "o.glb", "tree", "low")
+    assert 0.3 <= rep["collider_radius_m"] <= 0.5 and 7.5 <= rep["collider_height_m"] <= 8.0
+
+
+def test_collider_and_impostor_params():
+    from app import scatterdata as sd
+    sp = ScatterSpecies(id="t", kind="tree", model="x")
+    c = sd.collider_params(sp, {"height_m": 10, "radius_m": 3, "collider_radius_m": 0.4, "collider_height_m": 8})["collider"]
+    assert c == {"radius_m": 0.4, "height_m": 8.0}
+    assert sd.collider_params(sp.model_copy(update={"collide": False}), {"height_m": 10})["collider"] is None
+    assert sd.collider_params(ScatterSpecies(id="g", kind="grass"), {"height_m": 1})["collider"] is None
+    r = sd.collider_params(ScatterSpecies(id="r", kind="rock"), {"height_m": 2, "radius_m": 1.5})["collider"]
+    assert abs(r["radius_m"] - 1.05) < 1e-6 and abs(r["height_m"] - 1.6) < 1e-6
+
+
+def test_impostor_save_validate_and_export(env, monkeypatch, tmp_path):
+    from app import levels as L
+    from app.schemas import Level
+    patch_net(monkeypatch); models.fetch("rock_a")
+    buf = io.BytesIO(); Image.new("RGBA", (128, 256), (10, 120, 10, 255)).save(buf, "PNG")
+    assert models.save_impostor("rock_a", buf.getvalue()) == {"width_px": 128, "height_px": 256}
+    with pytest.raises(texlib.TexError):
+        models.save_impostor("rock_a", b"not a png")
+    big = io.BytesIO(); Image.new("RGBA", (2000, 10)).save(big, "PNG")
+    with pytest.raises(texlib.TexError):
+        models.save_impostor("rock_a", big.getvalue())
+    p = Project(); p.world.size_x_m = p.world.size_y_m = 1000
+    p.levels = [Level(id="a", x_m=0, y_m=0, w_m=1000, h_m=1000)]
+    p.lighting = Lighting(quality="low")
+    from app.schemas import Zone
+    p.zones = [Zone(id="z", layer="forest", polygon=[(0, 0), (1000, 0), (1000, 1000), (0, 1000)], density=1.0, max_slope_deg=90)]
+    p.scatter.species = [ScatterSpecies(id="t1", kind="tree", layer="forest", model="rock_a", min_dist_m=30, max_slope_deg=90)]
+    out = tmp_path / "w.zip"; L.export_levels(p, str(out), 65, 256)
+    z = zipfile.ZipFile(out)
+    assert "World_Game/nature/rock_a/impostor.png" in z.namelist()
+    sp = json.loads(z.read("World_Game/Level1/scatter/index.json"))["species"][0]
+    assert sp["impostor"]["file"] == "impostor.png" and sp["collider"]["radius_m"] > 0

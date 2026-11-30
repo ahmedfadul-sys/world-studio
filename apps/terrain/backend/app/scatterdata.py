@@ -35,6 +35,28 @@ def nature_params(project, kind: str) -> dict:
     return {"lod_ranges_m": [round(v * f, 1) for v in LOD_RANGES.get(kind, LOD_RANGES["tree"])], "ref_height_m": ref, "wind_amp": round(amp * mul, 4)}
 
 
+def collider_params(sp, rep) -> dict:
+    """أسطوانة تصادم اللاعب لنوع (شجرة: الجذع، صخرة: الجسم). تُنشأ في Godot لأقرب النسخ فقط (انظر nature_loader.gd)."""
+    if not getattr(sp, "collide", True) or sp.kind not in ("tree", "rock") or not rep:
+        return {"collider": None}
+    h, rad = float(rep.get("height_m", 0) or 0), float(rep.get("radius_m", 0) or 0)
+    if sp.kind == "tree":
+        r = rep.get("collider_radius_m") or max(0.2, min(0.06 * h, 1.2))
+        hh = rep.get("collider_height_m") or min(h, 8.0)
+    else:
+        r = rep.get("collider_radius_m") or 0.7 * rad
+        hh = rep.get("collider_height_m") or 0.8 * h
+    return {"collider": {"radius_m": round(float(r), 3), "height_m": round(float(max(hh, 0.3)), 3)}}
+
+
+def impostor_params(sp, rep) -> dict:
+    """صورة بعيدة (Billboard) تظهر بعد آخر مستوى LOD لحد 2.2× مداه، للأشجار والشجيرات التي رُسمت صورتها."""
+    from . import models as models_mod
+    if sp.kind not in ("tree", "bush") or not sp.model or not rep or not models_mod.has_impostor(sp.model):
+        return {"impostor": None}
+    return {"impostor": {"file": "impostor.png", "width_m": round(2 * float(rep.get("radius_m", 1)), 3), "height_m": round(float(rep.get("height_m", 1)), 3), "end_factor": 2.2}}
+
+
 @dataclass
 class SpeciesPoints:
     index: int

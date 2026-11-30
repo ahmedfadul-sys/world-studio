@@ -139,6 +139,39 @@ def lod_path(aid: str, quality: str) -> Path:
     return pack_dir(aid) / f"model_{quality}.glb"
 
 
+MAX_IMPOSTOR = 2 * 1024 * 1024
+
+
+def impostor_path(aid: str) -> Path:
+    return pack_dir(aid) / "impostor.png"
+
+
+def save_impostor(aid: str, data: bytes) -> dict:
+    """صورة شجرة بعيدة (Billboard) ترسمها الواجهة من LOD0: PNG بشفافية، أبعادها محدودة. تُتحقق قبل الحفظ."""
+    from io import BytesIO
+    from PIL import Image
+    if not record(aid):
+        raise TexError("الموديل غير منزَّل")
+    if not data or len(data) > MAX_IMPOSTOR:
+        raise TexError("حجم الصورة غير مقبول")
+    try:
+        im = Image.open(BytesIO(data)); im.load()
+    except Exception as e:  # noqa: BLE001
+        raise TexError("ملف صورة غير صالح") from e
+    if im.format != "PNG" or max(im.size) > 1024 or min(im.size) < 16:
+        raise TexError("المطلوب PNG بين 16 و1024 بكسل")
+    out = im.convert("RGBA")
+    buf = BytesIO(); out.save(buf, "PNG", optimize=True)
+    p = impostor_path(aid)
+    tmp = p.with_suffix(".part")
+    tmp.write_bytes(buf.getvalue()); tmp.replace(p)
+    return {"width_px": out.width, "height_px": out.height}
+
+
+def has_impostor(aid: str) -> bool:
+    return impostor_path(aid).is_file()
+
+
 def report_path(aid: str, quality: str) -> Path:
     return pack_dir(aid) / f"model_{quality}.json"
 
