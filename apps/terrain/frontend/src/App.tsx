@@ -889,7 +889,7 @@ export default function App() {
 
         <section className="late" data-tab="design">
           <h2>نثر النباتات والصخور</h2>
-          <label className="check"><input type="checkbox" checked={project.scatter.enabled} onChange={(e) => set((p) => { p.scatter.enabled = e.target.checked; })} /> تصدير مواضع النثر (scatter/*.csv)</label>
+          <label className="check"><input type="checkbox" checked={project.scatter.enabled} onChange={(e) => set((p) => { p.scatter.enabled = e.target.checked; })} /> نثر النباتات والصخور (معاينة 3D وتصدير)</label>
           <p className="hint">كل نوع يأخذ كثافته من مناطق النباتات بنفس الطبقة (ارسم منطقة «غابة» مثلاً)، ويُوزَّع بمسافة دنيا بين النسخ، حتمياً (نفس البذرة = نفس المواضع).</p>
           <ul className="list">{species.map((s) => <li key={s.id}><button className={spSel === s.id ? "on" : ""} onClick={() => setSpSel(s.id)}>{s.name || s.id}</button></li>)}</ul>
           <div className="row">

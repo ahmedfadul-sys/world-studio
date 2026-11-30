@@ -150,3 +150,8 @@ export async function modelFetch(id: string, quality: string, kind?: string): Pr
   return r.json();
 }
 export const modelFileUrl = (id: string, quality: string) => `/api/models/file/${encodeURIComponent(id)}/${quality}`;
+
+export interface ScatterPreviewSpecies { id: string; name: string; kind: string; model: string | null; scale: [number, number]; count: number; min_dist_m: number | null; note: string | null; data_b64: string }
+export async function scatterPreview(project: Project, signal?: AbortSignal): Promise<{ cols: number; species: ScatterPreviewSpecies[] }> {
+  return (await post(`/api/scatter-preview`, project, signal)).json();
+}

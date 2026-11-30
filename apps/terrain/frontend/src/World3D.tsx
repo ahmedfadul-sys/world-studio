@@ -3,12 +3,13 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
-import { hdriFetch, hdriFileUrl, previewGlb, type HdriRecord } from "./api";
+import { hdriFetch, hdriFileUrl, previewGlb, scatterPreview, type HdriRecord } from "./api";
+import { ScatterView } from "./scatterView";
 import type { Project } from "./types";
 
 interface Scene3D {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; env: THREE.Texture | null; bg: THREE.Texture | null;
-  world: THREE.Group | null; markers: THREE.Group; terrain: THREE.Mesh | null; center: THREE.Vector3; span: number;
+  world: THREE.Group | null; markers: THREE.Group; terrain: THREE.Mesh | null; center: THREE.Vector3; span: number; scatter: ScatterView | null;
 }
 
 function disposeTree(o: THREE.Object3D) {
@@ -37,11 +38,16 @@ export default function World3D({ project, onClose }: { project: Project; onClos
   const [sea, setSea] = useState(true);
   const [wire, setWire] = useState(false);
   const [marks, setMarks] = useState(true);
+  const [plants, setPlants] = useState(true);
+  const [plantInfo, setPlantInfo] = useState<string>("");
+  const [reach, setReach] = useState(1);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [msg, setMsg] = useState<string | null>(null);
   const [info, setInfo] = useState<{ vertices: number; triangles: number } | null>(null);
   const [hover, setHover] = useState<string>("");
   const [stale, setStale] = useState(false);
+  const exagRef = useRef(1), plantsRef = useRef(true), reachRef = useRef(1);
+  exagRef.current = exag; plantsRef.current = plants; reachRef.current = reach;
 
   const placeSun = useCallback(() => {
     const s = S.current; if (!s) return;
@@ -67,7 +73,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
     scene.add(sun, sun.target);
     const markers = new THREE.Group(); scene.add(markers);
-    S.current = { renderer, scene, camera, controls, sun, hemi, env: null, bg: null, world: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000 };
+    S.current = { renderer, scene, camera, controls, sun, hemi, env: null, bg: null, world: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000, scatter: null };
     try { if (localStorage.getItem("tf_debug")) (window as unknown as { __tf3d: unknown }).__tf3d = S.current; } catch { /* بلا تخزين */ }
     const fit = () => {
       const w = el0.clientWidth || 800, h = el0.clientHeight || 500;
@@ -75,16 +81,34 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     };
     fit();
     const ro = new ResizeObserver(fit); ro.observe(el0);
-    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+    renderer.setAnimationLoop((t) => { controls.update(); S.current?.scatter?.tick(camera, t); renderer.render(scene, camera); });
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);
     return () => {
       window.removeEventListener("keydown", key); ro.disconnect(); abort.current?.abort();
       renderer.setAnimationLoop(null); controls.dispose(); S.current?.env?.dispose(); S.current?.bg?.dispose();
       if (S.current?.world) disposeTree(S.current.world);
+      if (S.current?.scatter) { S.current.scatter.dispose(); }
       disposeTree(markers); renderer.dispose(); renderer.domElement.remove(); S.current = null;
     };
   }, []); // eslint-disable-line
+
+  // ── النباتات والصخور (نسخ متعددة + مستويات تفاصيل) ──
+  const loadScatter = async (s: Scene3D, snap: Project, ac: AbortController) => {
+    if (s.scatter) { s.scene.remove(s.scatter.group); s.scatter.dispose(); s.scatter = null; }
+    setPlantInfo("");
+    if (!snap.scatter.enabled || !snap.scatter.species.length) return;
+    try {
+      const r = await scatterPreview(snap, ac.signal);
+      if (ac.signal.aborted || S.current !== s) return;
+      const v = new ScatterView();
+      await v.build(r.species, snap.lighting.quality, exagRef.current, snap.lighting.quality !== "low", () => ac.signal.aborted || S.current !== s);
+      if (ac.signal.aborted || S.current !== s) { v.dispose(); return; }
+      v.setRange(reachRef.current); v.setVisible(plantsRef.current);
+      s.scene.add(v.group); s.scatter = v;
+      setPlantInfo(`${v.total.toLocaleString()} نسخة`);
+    } catch { /* المعاينة تعمل بدون النباتات */ }
+  };
 
   // ── تحميل/تحديث المعاينة ──
   const load = useCallback(async (first = false) => {
@@ -125,6 +149,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
         s.camera.position.set(s.center.x + s.span * 0.75, s.center.y + s.span * 0.65, s.center.z + s.span * 0.95);
         s.controls.target.copy(s.center); s.controls.update();
       }
+      void loadScatter(s, snap, ac);
       loaded.current = snap; setStale(false); setInfo({ vertices: r.vertices, triangles: r.triangles }); setStatus("ready");
     } catch (e) {
       if (ac.signal.aborted) return;
@@ -146,6 +171,9 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     s.world.scale.y = exag; s.world.updateMatrixWorld(true);
     s.markers.children.forEach((m) => { const b = m.userData.base as THREE.Vector3; m.position.set(b.x, b.y * exag + s.span / 180, b.z); });
   }, [exag, status]);
+  useEffect(() => { S.current?.scatter?.setExag(exag); }, [exag]);
+  useEffect(() => { S.current?.scatter?.setVisible(plants); }, [plants, plantInfo]);
+  useEffect(() => { S.current?.scatter?.setRange(reach); }, [reach, plantInfo]);
   useEffect(() => { const s = S.current; if (!s?.world) return; for (const n of ["Sea", "Lakes", "Rivers"]) { const o = s.world.getObjectByName(n); if (o) o.visible = sea; } }, [sea, status]);
   useEffect(() => { const s = S.current; if (s?.terrain) (s.terrain.material as THREE.MeshStandardMaterial).wireframe = wire; }, [wire, status]);
   useEffect(() => { const s = S.current; if (s) s.markers.visible = marks; }, [marks, status]);
@@ -225,6 +253,8 @@ export default function World3D({ project, onClose }: { project: Project; onClos
         <label>اتجاه الشمس <input type="range" min={0} max={360} value={az} onChange={(e) => setAz(Number(e.target.value))} /></label>
         <label>ارتفاعها <input type="range" min={5} max={85} value={el} onChange={(e) => setEl(Number(e.target.value))} /></label>
         <label><input type="checkbox" checked={sea} onChange={(e) => setSea(e.target.checked)} /> الماء (بحر وبحيرات وأنهار)</label>
+        <label><input type="checkbox" checked={plants} onChange={(e) => setPlants(e.target.checked)} /> النباتات والصخور</label>
+        <label>مدى الرسم ×{reach.toFixed(1)} <input type="range" min={0.3} max={2} step={0.1} value={reach} onChange={(e) => setReach(Number(e.target.value))} /></label>
         <label><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> العلامات</label>
         <label><input type="checkbox" checked={wire} onChange={(e) => setWire(e.target.checked)} /> شبكة</label>
         <button onClick={reset}>إعادة ضبط</button><button onClick={topView}>من الأعلى</button><button onClick={shot}>لقطة PNG</button>
@@ -237,6 +267,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
       </div>
       <div className="m3d-foot">
         <span dir="ltr">{hover}</span>
+        {plantInfo && <span>{plantInfo}</span>}
         {info && <span>{info.vertices.toLocaleString()} رأس · {info.triangles.toLocaleString()} مثلث</span>}
         <span>السحب: تدوير · العجلة: تقريب · زر الفأرة الأيمن: إزاحة</span>
       </div>
