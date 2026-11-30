@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod
 
 ROOT = "World_Game"
 
@@ -171,6 +171,8 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
             z.writestr(f"{ROOT}/{folder}/level.json", json.dumps(info, ensure_ascii=False, indent=2))
             meta.append(info)
         # لا project.godot ولا كاميرا نشطة: المجلد يُدمج في لعبتك مباشرة. كاميرا الطيران اختيارية للمعاينة فقط.
+        for rel, txt in wind_mod.files(project).items():
+            z.writestr(f"{ROOT}/{rel}", txt)
         z.writestr(f"{ROOT}/tools/fly_camera.gd", godotenv.FLY_GD)
         z.writestr(f"{ROOT}/tools/FlyCam.tscn", godotenv.FLY_TSCN.replace("{ROOT}", ROOT))
         credits = []
@@ -202,5 +204,6 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
                    "لا كاميرا فيها ولا لاعب: استعمل لاعبك، أو للمعاينة فقط اسحب tools/FlyCam.tscn إلى المشهد (زر الفأرة الأيمن + WASD).\n"
                    f"جودة التصدير: {project.lighting.quality}. للمطابقة ضبط المشروع (إعدادات المشروع ← Rendering): {godotenv.quality_profile(project.lighting.quality)['hint']}\n"
                    + (sky_note + "\n" if sky_note else "") +
+                   "الرياح: wind/wind_sway.gdshader (اهتزاز الأشجار والأعشاب) وwind/wind_particles.gd (غبار وأوراق تتبع اللاعب) وwind/wind.json بإعداداتك.\n"
                    "كل مرحلة تبدأ من (0,0,0): X شرقاً و -Z شمالاً. موضعها في العالم الواحد في world_levels.json.\n")
     return {"levels": meta, "quality": project.lighting.quality, "sky": lt["hdri"]["id"] if lt["hdri"] else None, "note": sky_note or None, "models": sorted(used_models)}
