@@ -134,6 +134,15 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
     progress("حساب مواضع النباتات والصخور", 0.0)
     sc_all = scatterdata.compute(project, min(max(project.export.mask_px, 257), 1025))
     sc_meta = []
+    mreps = {}                                   # موديل → (سجل، تقرير) لما هو منزَّل وصالح؛ يُحسب مرة قبل كتابة المراحل (التصادم يحتاج أبعاده)
+    for sp in project.scatter.species:
+        if sp.model and sp.model not in mreps:
+            rec = models_mod.record(sp.model)
+            try:
+                rep = models_mod.ensure_optimized(sp.model, project.lighting.quality) if rec else None
+            except Exception:   # noqa: BLE001
+                rep = None
+            mreps[sp.model] = (rec, rep) if rec and rep else None
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
         for i, lv in enumerate(project.levels):
             folder = level_folder(i)
@@ -171,7 +180,7 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
                 z.writestr(f"{ROOT}/{folder}/scatter/{nm}.tfs", blob)
                 sc_idx.append({"file": f"{nm}.tfs", "id": r.sp.id, "kind": r.sp.kind, "model": r.sp.model, "count": int(len(a)),
                                "scale": [r.sp.scale_min, r.sp.scale_max], "cell_m": cell, "chunks": chunks,
-                               **scatterdata.nature_params(project, r.sp.kind)})
+                               **scatterdata.nature_params(project, r.sp.kind), **scatterdata.collider_params(r.sp, (mreps.get(r.sp.model) or (None, None))[1]), **scatterdata.impostor_params(r.sp, (mreps.get(r.sp.model) or (None, None))[1])})
             if sc_idx:
                 z.writestr(f"{ROOT}/{folder}/scatter/index.json", json.dumps({
                     "format": "TFSC v1", "quality": project.lighting.quality, "shadows": project.lighting.quality != "low", "wind": bool(project.wind.enabled),
@@ -195,17 +204,16 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
         used_models, missing_models = {}, []
         for sp in project.scatter.species:
             if sp.model and sp.model not in used_models:
-                rec = models_mod.record(sp.model)
-                try:
-                    rep = models_mod.ensure_optimized(sp.model, project.lighting.quality) if rec else None
-                except Exception:   # noqa: BLE001
-                    rep = None
-                if not rec or not rep:
-                    missing_models.append(sp.model)
+                if not mreps.get(sp.model):
+                    if sp.model not in missing_models:
+                        missing_models.append(sp.model)
                     continue
+                rec, rep = mreps[sp.model]
                 used_models[sp.model] = rep
                 z.writestr(f"{ROOT}/nature/{sp.model}/{sp.model}.glb", models_mod.lod_path(sp.model, project.lighting.quality).read_bytes())
                 z.writestr(f"{ROOT}/nature/{sp.model}/info.json", json.dumps({"id": sp.model, "kind": rep["kind"], "lods": rep["lods"], "height_m": rep["height_m"], "radius_m": rep["radius_m"], "meshes": "lod0_*, lod1_*, lod2_* داخل الملف"}, ensure_ascii=False, indent=1))
+                if models_mod.has_impostor(sp.model):
+                    z.writestr(f"{ROOT}/nature/{sp.model}/impostor.png", models_mod.impostor_path(sp.model).read_bytes())
                 credits.append(f"- model: {rec['name']} [polyhaven/{rec['id']}] — {rec['source_url']} — {', '.join(rec['authors']) or 'n/a'}")
         if missing_models:
             sky_note = (sky_note + " | " if sky_note else "") + "موديلات غير منزّلة على هذا الجهاز وتخطّاها التصدير: " + ", ".join(missing_models)

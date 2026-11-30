@@ -66,13 +66,13 @@ export type ScatterKind = "tree" | "bush" | "rock" | "grass" | "prop";
 export type ScatterLayer = "grass" | "shrubs" | "forest" | "flowers" | "reeds" | "rocks" | "farmland";
 export interface ScatterSpecies {
   id: string; name: string; kind: ScatterKind; layer: ScatterLayer; min_dist_m: number; scale_min: number; scale_max: number;
-  max_slope_deg: number; min_elev_m: number | null; max_elev_m: number | null; align_to_normal: number; max_count: number; seed: number; asset: string | null; model: string | null;
+  max_slope_deg: number; min_elev_m: number | null; max_elev_m: number | null; align_to_normal: number; max_count: number; seed: number; asset: string | null; model: string | null; collide: boolean;
 }
 export interface Scatter { enabled: boolean; species: ScatterSpecies[] }
 export const defaultSpecies = (id: string, kind: ScatterKind = "tree"): ScatterSpecies => ({
   id, name: id, kind, layer: kind === "rock" ? "rocks" : kind === "bush" ? "shrubs" : kind === "grass" ? "grass" : "forest",
   min_dist_m: kind === "tree" ? 8 : kind === "rock" ? 6 : kind === "bush" ? 3 : 0.8, scale_min: 0.8, scale_max: 1.3, max_slope_deg: kind === "rock" ? 60 : 35,
-  min_elev_m: null, max_elev_m: null, align_to_normal: kind === "rock" ? 0.7 : 0, max_count: 50000, seed: Math.floor(Math.random() * 100000) + 1, asset: null, model: null,
+  min_elev_m: null, max_elev_m: null, align_to_normal: kind === "rock" ? 0.7 : 0, max_count: 50000, seed: Math.floor(Math.random() * 100000) + 1, asset: null, model: null, collide: true,
 });
 export interface Derived {
   enabled: boolean; curvature_scale_m: number; cavity_radius_m: number; stream_area_m2: number; slope_classes_deg: number[];

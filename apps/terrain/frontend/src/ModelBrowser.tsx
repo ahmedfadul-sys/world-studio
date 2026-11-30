@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { modelFetch, modelFileUrl, modelSearch, type ModelHit, type ModelRecord } from "./api";
+import { renderImpostor } from "./impostor";
+import { modelFetch, modelFileUrl, modelImpostorPut, modelImpostorUrl, modelSearch, type ModelHit, type ModelRecord } from "./api";
 import type { ScatterKind } from "./types";
 
 const CHIPS: Record<ScatterKind, string[]> = { tree: ["tree", "pine", "dead"], bush: ["bush", "plant", "fern"], rock: ["rock", "boulder", "stone"], grass: ["grass", "plant", "weed"], prop: ["log", "stump", "cactus"] };
@@ -58,6 +59,21 @@ export default function ModelBrowser({ kind, current, quality, onPick, onClear }
     return () => { ok = false; };
   }, [current, quality]);
 
+  // صورة الأشجار والشجيرات البعيدة (Billboard): تُرسم تلقائياً مرة واحدة لكل موديل ثم تُصدَّر مع اللعبة
+  const [imp, setImp] = useState<"idle" | "busy" | "ok" | "fail">("idle");
+  useEffect(() => {
+    if (!rec || (kind !== "tree" && kind !== "bush")) { setImp("idle"); return; }
+    let ok = true; setImp("busy");
+    (async () => {
+      try {
+        const have = await fetch(modelImpostorUrl(rec.id));
+        if (!have.ok) { await modelImpostorPut(rec.id, await renderImpostor(rec.id, quality, rec.report.radius_m, rec.report.height_m)); }
+        if (ok) setImp("ok");
+      } catch { if (ok) setImp("fail"); }
+    })();
+    return () => { ok = false; };
+  }, [rec?.id, kind, quality]); // eslint-disable-line
+
   const search = async (text = q) => { setErr(null); setBusy("search"); try { setHits((await modelSearch(text)).results); } catch (e) { setErr(String((e as Error).message)); setHits(null); } setBusy(null); };
   const pick = async (h: ModelHit) => {
     setErr(null); setBusy(h.id);
@@ -85,6 +101,7 @@ export default function ModelBrowser({ kind, current, quality, onPick, onClear }
       {current && rec && rp && <div className="msg">
         <b dir="ltr">{rec.name}</b> — {rp.kind}
         <ModelViewer id={current} quality={quality} lod={lod} />
+        {(kind === "tree" || kind === "bush") && <p className="hint">صورة بعيدة (Billboard): {imp === "busy" ? "جارٍ الرسم…" : imp === "ok" ? "جاهزة وتُصدَّر مع اللعبة" : imp === "fail" ? "تعذّر رسمها (تُصدَّر المستويات فقط)" : "—"}</p>}
         <div className="row">{rp.lods.map((l) => <button key={l.lod} className={lod === l.lod ? "on" : ""} onClick={() => setLod(l.lod)}>LOD{l.lod}: {l.triangles.toLocaleString()} مثلث</button>)}</div>
         <p className="hint">الأصل {rp.source_triangles.toLocaleString()} مثلثاً ← {rp.lods[0].triangles.toLocaleString()} (قريب) · الحجم {rp.height_m} م × نصف قطر {rp.radius_m} م · خامات ≤ {rp.texture_max_px}px · الملف {kb(rp.glb_bytes)}</p>
         <button onClick={onClear}>إزالة الموديل</button>

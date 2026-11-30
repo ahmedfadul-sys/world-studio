@@ -166,3 +166,9 @@ export async function zoneTemplates(): Promise<ZoneTemplate[]> {
   if (!r.ok) throw new Error(await detail(r));
   return (await r.json()).templates;
 }
+
+export const modelImpostorUrl = (id: string) => `/api/models/impostor/${encodeURIComponent(id)}`;
+export async function modelImpostorPut(id: string, png: Blob): Promise<void> {
+  const r = await fetch(modelImpostorUrl(id), { method: "POST", headers: { "Content-Type": "image/png" }, body: png });
+  if (!r.ok) throw new Error(await detail(r));
+}

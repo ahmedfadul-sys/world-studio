@@ -219,6 +219,7 @@ class ScatterSpecies(BaseModel):
     max_count: int = Field(50000, ge=10, le=500000)
     seed: int = 1
     model: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_\-]{1,80}$")   # موديل من مكتبة الطبيعة (Poly Haven) يُنثر بدل العلامة المجردة
+    collide: bool = True                                      # تصادم اللاعب (أشجار وصخور فقط): جذع/جسم أسطواني لأقرب النسخ
     asset: Optional[str] = None                               # اسم Collection في Blender (أو معرّف prefab في المحرك)
 
     @model_validator(mode="after")
