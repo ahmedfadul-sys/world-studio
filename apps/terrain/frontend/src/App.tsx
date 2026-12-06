@@ -976,7 +976,7 @@ export default function App() {
           <h2>سطح الأرض (PBR)</h2>
           <label className="check"><input type="checkbox" checked={project.surface.triplanar} onChange={(e) => set((p) => { p.surface.triplanar = e.target.checked; })} /> إسقاط ثلاثي المحاور (Triplanar): لا تمدّد على المنحدرات</label>
           {project.surface.triplanar && <Field label="نعومة الحواف بين الإسقاطات"><Num value={project.surface.triplanar_blend} step={0.05} min={0} max={1} onChange={(v) => set((p) => { p.surface.triplanar_blend = Math.min(1, Math.max(0, v)); })} /></Field>}
-          <label className="check"><input type="checkbox" checked={project.surface.break_tiling} onChange={(e) => set((p) => { p.surface.break_tiling = e.target.checked; })} /> كسر التكرار (عيّنتان بدوران وحجم مختلفين)</label>
+          <label className="check"><input type="checkbox" checked={project.surface.break_tiling} onChange={(e) => set((p) => { p.surface.break_tiling = e.target.checked; })} /> كسر التكرار (Blender: عيّنتان بدوران وحجم مختلفين · معاينة 3D وGodot: إزاحة عشوائية لكل خلية + تباين لوني واسع)</label>
           {project.surface.break_tiling && <>
             <Field label="قوة الكسر (0–1)"><Num value={project.surface.break_strength} step={0.1} min={0} max={1} onChange={(v) => set((p) => { p.surface.break_strength = Math.min(1, Math.max(0, v)); })} /></Field>
             <Field label="حجم البقع (م)"><Num value={project.surface.break_scale_m} step={10} min={1} max={5000} onChange={(v) => set((p) => { p.surface.break_scale_m = Math.min(5000, Math.max(1, v)); })} /></Field></>}
