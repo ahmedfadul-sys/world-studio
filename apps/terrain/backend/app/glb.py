@@ -50,6 +50,50 @@ def _prefilter(img: np.ndarray, tile_m: float, texel_m: float) -> np.ndarray:
     return cv2.resize(img, (n, n), interpolation=cv2.INTER_AREA)
 
 
+def _hash_u32(i: np.ndarray, j: np.ndarray, salt: int) -> np.ndarray:
+    """هاش صحيح بلا sin (حتمي ومتكرر): يعيد قيماً في [0,1) بنفس شكل i."""
+    h = (i.astype(np.int64) * 374761393 + j.astype(np.int64) * 668265263 + salt * 2246822519) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    h = h ^ (h >> 16)
+    return (h & 0xFFFFFF).astype(np.float32) / float(1 << 24)
+
+
+def _vnoise(x: np.ndarray, y: np.ndarray, salt: int) -> np.ndarray:
+    """ضوضاء قيمة ملساء في [0,1] على إحداثيات متر/مقياس."""
+    i0, j0 = np.floor(x), np.floor(y)
+    fx, fy = (x - i0).astype(np.float32), (y - j0).astype(np.float32)
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    a, b = _hash_u32(i0, j0, salt), _hash_u32(i0 + 1, j0, salt)
+    c, d = _hash_u32(i0, j0 + 1, salt), _hash_u32(i0 + 1, j0 + 1, salt)
+    return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy
+
+
+def _macro(X: np.ndarray, Y: np.ndarray, scale_m: float, salt: int = 7) -> np.ndarray:
+    """تباين لوني واسع النطاق (3 أوكتافات) في [0,1]: يكسر شعور «السجادة» في الأراضي الكبيرة."""
+    x, y = X / scale_m, Y / scale_m
+    n = 0.56 * _vnoise(x, y, salt) + 0.29 * _vnoise(x * 2.7 + 11.3, y * 2.7 + 4.1, salt + 1) + 0.15 * _vnoise(x * 7.3 + 3.7, y * 7.3 + 9.9, salt + 2)
+    return np.clip((n - 0.5) * 2.6 + 0.5, 0.0, 1.0)            # مجموع الأوكتافات يتركّز قرب 0.5؛ نمدّده كي يكون الأثر ظاهراً
+
+
+def _sample_stochastic(tex: np.ndarray, a: np.ndarray, b: np.ndarray, mean: np.ndarray, salt: int) -> np.ndarray:
+    """يأخذ عينة من خامة متكررة بلا تكرار ظاهر: لكل خلية إزاحة عشوائية، ويُمزج الجيران الأربعة بأوزان ملساء مع حفظ التباين
+    (Heitz–Neyret المبسَّط) فلا يظهر باهتاً عند الدمج. a,b = إحداثيات بوحدات «تكرار» (X / tile)."""
+    h, w = tex.shape[:2]
+    i0, j0 = np.floor(a), np.floor(b)
+    fx, fy = (a - i0).astype(np.float32), (b - j0).astype(np.float32)
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    acc = np.zeros(a.shape + (3,), np.float32)
+    ws = np.zeros(a.shape, np.float32)
+    for di, dj, wt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+        ou, ov = _hash_u32(i0 + di, j0 + dj, salt), _hash_u32(i0 + di, j0 + dj, salt + 101)
+        u = (((a + ou) % 1.0) * w).astype(np.float32)
+        v = (((b + ov) % 1.0) * h).astype(np.float32)
+        c = cv2.remap(tex, u, v, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+        acc += (c - mean) * wt[..., None]
+        ws += wt * wt
+    return mean + acc / np.sqrt(np.maximum(ws, 1e-6))[..., None]
+
+
 def bake_albedo(project, pt, xs, ys, tex_px: int, progress: Callable[[float], None] = lambda f: None, region=None) -> Tuple[np.ndarray, dict]:
     """يمزج لون كل مادة (لون ثابت أو صورة متكررة كل tile_m متر) بوزنها عند كل texel. يعيد (RGB uint8، تقرير)."""
     w = project.world
@@ -58,6 +102,8 @@ def bake_albedo(project, pt, xs, ys, tex_px: int, progress: Callable[[float], No
     tw, th = (tex_px, max(2, int(round(tex_px * Ly / Lx)))) if Lx >= Ly else (max(2, int(round(tex_px * Lx / Ly))), tex_px)
     mx, my = Lx / tw, Ly / th
     lib = library(project)
+    sf = project.surface
+    brk = bool(sf.break_tiling) and sf.break_strength > 0
     ny, nx = pt.shape
     mats = []
     report = {"textured": [], "color_only": []}
@@ -73,7 +119,7 @@ def bake_albedo(project, pt, xs, ys, tex_px: int, progress: Callable[[float], No
             tex = None
             report["color_only"].append(k)
         col = (np.asarray(hex_rgb(m.get("color") or "#808080"), np.float32) / 255.0) ** GAMMA
-        mats.append((k, tex, col, float(m.get("tile_m") or 10.0)))
+        mats.append((k, tex, col, float(m.get("tile_m") or 10.0), None if tex is None else tex.reshape(-1, 3).mean(0)))
     out = np.empty((th, tw, 3), np.uint8)
     band = max(16, min(256, int(4_000_000 // max(tw, 1))))
     cols = x0 + (np.arange(tw, dtype=np.float64) + 0.5) * mx
@@ -86,7 +132,7 @@ def bake_albedo(project, pt, xs, ys, tex_px: int, progress: Callable[[float], No
         gy = ((y1 - Yg) / Ly * (ny - 1)).astype(np.float32)
         acc = np.zeros((r1 - r0, tw, 3), np.float32)
         tot = np.zeros((r1 - r0, tw), np.float32)
-        for k, tex, col, tile in mats:
+        for mi, (k, tex, col, tile, mean) in enumerate(mats):
             wk = cv2.remap(pt.W[k].astype(np.float32), gx, gy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
             if not wk.any():
                 continue
@@ -94,15 +140,25 @@ def bake_albedo(project, pt, xs, ys, tex_px: int, progress: Callable[[float], No
                 c = np.broadcast_to(col, acc.shape)
             else:
                 h, ww = tex.shape[:2]
-                u = ((X / tile) % 1.0 * ww).astype(np.float32)
-                v = (((w.size_y_m - Yg) / tile) % 1.0 * h).astype(np.float32)
-                c = cv2.remap(tex, u, v, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+                if brk:
+                    c = _sample_stochastic(tex, X / tile, (w.size_y_m - Yg) / tile, mean, 31 + mi * 17)
+                else:
+                    u = ((X / tile) % 1.0 * ww).astype(np.float32)
+                    v = (((w.size_y_m - Yg) / tile) % 1.0 * h).astype(np.float32)
+                    c = cv2.remap(tex, u, v, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
             acc += c * wk[..., None]
             tot += wk
         acc /= np.maximum(tot, 1e-6)[..., None]
-        out[r0:r1] = np.clip(acc ** (1.0 / GAMMA) * 255.0 + 0.5, 0, 255).astype(np.uint8)
+        if brk:                                                   # تباين واسع النطاق في السطوع ودفء اللون (يشمل المواد ذات اللون الثابت)
+            n1 = _macro(X, Yg, sf.break_scale_m, 7)
+            n2 = _macro(X, Yg, sf.break_scale_m * 1.9, 21)
+            k = sf.break_strength
+            acc *= (1.0 + (n1 - 0.5) * 0.7 * k)[..., None]
+            acc[..., 0] *= 1.0 + (n2 - 0.5) * 0.16 * k
+            acc[..., 2] *= 1.0 - (n2 - 0.5) * 0.16 * k
+        out[r0:r1] = np.clip(np.clip(acc, 0.0, 1.0) ** (1.0 / GAMMA) * 255.0 + 0.5, 0, 255).astype(np.uint8)
         progress(r1 / th)
-    return out, {"texture_px": [tw, th], "texel_m": [round(mx, 3), round(my, 3)], **report}
+    return out, {"texture_px": [tw, th], "texel_m": [round(mx, 3), round(my, 3)], "tiling_broken": brk, **report}
 
 
 # ───────────────────────────── glTF ثنائي ─────────────────────────────

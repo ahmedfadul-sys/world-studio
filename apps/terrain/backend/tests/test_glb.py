@@ -92,3 +92,44 @@ def test_independent_loaders():
     gl = pytest.importorskip("pygltflib")
     g = gl.GLTF2.load_from_bytes(data)
     assert g.asset.version == "2.0" and len(g.meshes) >= 2
+
+
+def _noisy_pack(tmp_path, monkeypatch):
+    monkeypatch.setenv("TERRAIN_DATA_DIR", str(tmp_path))
+    d = texlib.data_root() / "polyhaven" / "blotchy"; d.mkdir(parents=True)
+    rng = np.random.default_rng(3)
+    base = cv2.resize(rng.random((16, 16, 3)).astype(np.float32), (256, 256), interpolation=cv2.INTER_CUBIC)
+    cv2.imwrite(str(d / "blotchy_diff_1k.jpg"), np.clip(base * 255, 0, 255).astype(np.uint8))
+    (d / "source.json").write_text(json.dumps({"provider": "polyhaven", "id": "blotchy", "name": "B", "files": {"diff": "blotchy_diff_1k.jpg"}, "authors": ["A"], "source_url": "https://polyhaven.com/a/blotchy"}))
+    return d
+
+
+def _bake(p, brk):
+    p.surface.break_tiling = brk
+    data, rep = glb.build_glb(p, resolution=33, tex_px=512)
+    js, bin_ = parse(data)
+    v = js["bufferViews"][js["images"][0]["bufferView"]]
+    img = cv2.imdecode(np.frombuffer(bin_[v["byteOffset"]:v["byteOffset"] + v["byteLength"]], np.uint8), cv2.IMREAD_COLOR).astype(np.float32)
+    return img, rep
+
+
+def test_break_tiling_removes_exact_repetition(tmp_path, monkeypatch):
+    d = _noisy_pack(tmp_path, monkeypatch)
+    p = world(size=(512, 512), materials=[Material(id="grass", color="#00ff00", pack=str(d), tile_m=64)])
+    lag = 64                                     # texel = 1 م؛ التكرار كل 64 texel
+    off, _ = _bake(p, False)
+    on, rep = _bake(p, True)
+    d_off = np.abs(off[:, :-lag] - off[:, lag:]).mean()
+    d_on = np.abs(on[:, :-lag] - on[:, lag:]).mean()
+    assert d_off < 6 and d_on > 3 * d_off + 4, (d_off, d_on)      # بدون الكسر: نسخة طبق الأصل بعد tile؛ معه: مختلفة
+    assert rep["bake"]["tiling_broken"] is True
+    assert abs(on.mean() - off.mean()) < 25 and on.std() > 0.5 * off.std()   # لا يفسد المتوسط ولا يمسح التباين
+
+
+def test_break_tiling_is_deterministic_and_adds_macro_variation_to_flat_color(tmp_path, monkeypatch):
+    p = world(size=(2000, 2000), materials=[Material(id="grass", color="#4a7a30")])
+    p.surface.break_scale_m = 200
+    a, _ = _bake(p, True); b, _ = _bake(p, True)
+    assert np.array_equal(a, b)
+    flat, _ = _bake(p, False)
+    assert np.abs(a - flat).mean() > 4 and a.reshape(-1, 3).std(0).max() > flat.reshape(-1, 3).std(0).max()                       # لون ثابت يصبح متنوعاً واسع النطاق
