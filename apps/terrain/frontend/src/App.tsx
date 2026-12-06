@@ -12,6 +12,7 @@ import ModelBrowser from "./ModelBrowser";
 import TexBrowser from "./TexBrowser";
 import LevelsPanel from "./LevelsPanel";
 import { sampleZ } from "./render";
+import { WATER_PRESETS } from "./water";
 import {
   BIOME_PRESETS, LINE_META, POINT_META, POI_META, SITE_META, ZONE_META, conflict, defaultProject, newBiome, newLine, newPoi, newPoint, newSite, newZone, polyArea, siteExt, sliceAndDice,
   defaultAtmosphere, defaultLighting, defaultWind, defaultDerived, defaultDetail, defaultKit, newKitPiece, KIT_ROLES, type KitRole, defaultRoads, defaultWater, defaultSpecies, BUILTIN_MAT_COLORS, type ScatterSpecies, type DetailKind, type ScatterKind, defaultSurface, type Biome, type Candidate, type CellSpec, type Fall, type Lot, type Poi, type PoiKind, type RouteResult, type SimResult, type Material, type LineFeature, type LineKind, type PointFeature, type PointKind, type Preview, type Project, type Site, type SiteKind, type XY, type Zone, type ZoneLayer,
@@ -866,6 +867,7 @@ export default function App() {
           <h2>الماء</h2>
           <label className="check"><input type="checkbox" checked={project.water.enabled} onChange={(e) => set((p) => { p.water.enabled = e.target.checked; })} /> خرائط الماء وظلال الماء الواقعية</label>
           {project.water.enabled && <>
+            <label className="field"><span>نمط جاهز</span><select value="" onChange={(e) => { const v = WATER_PRESETS[e.target.value]; if (v) set((p) => { Object.assign(p.water, v); }); }}><option value="">— اختر لتطبيق الألوان والموج —</option>{Object.entries(WATER_PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
             <h3>الخرائط المُصدَّرة</h3>
             <Field label="عرض الشاطئ الرطب (م)"><Num value={project.water.shore_width_m} step={1} min={0.5} max={200} onChange={(v) => set((p) => { p.water.shore_width_m = Math.min(200, Math.max(0.5, v)); })} /></Field>
             <Field label="عرض رغوة الحافة (م)"><Num value={project.water.foam_width_m} step={0.5} min={0.2} max={100} onChange={(v) => set((p) => { p.water.foam_width_m = Math.min(100, Math.max(0.2, v)); })} /></Field>

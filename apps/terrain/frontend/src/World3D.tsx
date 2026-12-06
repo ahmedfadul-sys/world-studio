@@ -6,11 +6,12 @@ import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { hdriFetch, hdriFileUrl, previewGlb, scatterPreview, type HdriRecord } from "./api";
 import { ScatterView } from "./scatterView";
 import { WindFx } from "./windFx";
+import { WaterFx } from "./water";
 import type { Project } from "./types";
 
 interface Scene3D {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; env: THREE.Texture | null; bg: THREE.Texture | null;
-  world: THREE.Group | null; markers: THREE.Group; terrain: THREE.Mesh | null; center: THREE.Vector3; span: number; scatter: ScatterView | null; fx: WindFx;
+  world: THREE.Group | null; markers: THREE.Group; terrain: THREE.Mesh | null; center: THREE.Vector3; span: number; scatter: ScatterView | null; fx: WindFx; water: WaterFx;
 }
 
 function disposeTree(o: THREE.Object3D) {
@@ -30,7 +31,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
   const host = useRef<HTMLDivElement>(null);
   const S = useRef<Scene3D | null>(null);
   const loaded = useRef<Project | null>(null);
-  const keyOf = (p: Project) => JSON.stringify({ ...p, wind: null, lighting: p.lighting.quality });        // الرياح والإضاءة تُطبَّق حيّاً دون إعادة بناء المعاينة
+  const keyOf = (p: Project) => JSON.stringify({ ...p, wind: null, water: null, lighting: p.lighting.quality });        // الرياح والإضاءة تُطبَّق حيّاً دون إعادة بناء المعاينة
   const abort = useRef<AbortController | null>(null);
   const [res, setRes] = useState(257);
   const [tex, setTex] = useState(1024);
@@ -50,6 +51,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
   const [stale, setStale] = useState(false);
   const exagRef = useRef(1), plantsRef = useRef(true), reachRef = useRef(1);
   const windRef = useRef(project.wind); windRef.current = project.wind;
+  const waterRef = useRef(project.water); waterRef.current = project.water;
   exagRef.current = exag; plantsRef.current = plants; reachRef.current = reach;
 
   const placeSun = useCallback(() => {
@@ -77,7 +79,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     scene.add(sun, sun.target);
     const markers = new THREE.Group(); scene.add(markers);
     const fx = new WindFx(); scene.add(fx.group); fx.setWind(windRef.current);
-    S.current = { renderer, scene, camera, controls, sun, hemi, env: null, bg: null, world: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000, scatter: null, fx };
+    S.current = { renderer, scene, camera, controls, sun, hemi, env: null, bg: null, world: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000, scatter: null, fx, water: new WaterFx() };
     try { if (localStorage.getItem("tf_debug")) (window as unknown as { __tf3d: unknown }).__tf3d = S.current; } catch { /* بلا تخزين */ }
     const fit = () => {
       const w = el0.clientWidth || 800, h = el0.clientHeight || 500;
@@ -85,7 +87,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     };
     fit();
     const ro = new ResizeObserver(fit); ro.observe(el0);
-    renderer.setAnimationLoop((t) => { controls.update(); const st = S.current; if (st) { st.scatter?.setTime(t / 1000); st.scatter?.tick(camera, t); st.fx.tick(t, controls.target, st.span); } renderer.render(scene, camera); });
+    renderer.setAnimationLoop((t) => { controls.update(); const st = S.current; if (st) { st.scatter?.setTime(t / 1000); st.scatter?.tick(camera, t); st.fx.tick(t, controls.target, st.span); st.water.tick(t / 1000); } renderer.render(scene, camera); });
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);
     return () => {
@@ -128,7 +130,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
       if (s.world) { s.scene.remove(s.world); disposeTree(s.world); }
       disposeTree(s.markers); s.markers.clear();
       const world = gltf.scene as unknown as THREE.Group;
-      s.world = world; s.scene.add(world);
+      s.world = world; s.scene.add(world); s.water.attach(world); s.water.set(waterRef.current, windRef.current);
       const maxAniso = s.renderer.capabilities.getMaxAnisotropy();
       let terrain: THREE.Mesh | null = null;
       world.traverse((n) => {
@@ -177,6 +179,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     s.markers.children.forEach((m) => { const b = m.userData.base as THREE.Vector3; m.position.set(b.x, b.y * exag + s.span / 180, b.z); });
   }, [exag, status]);
   useEffect(() => { S.current?.scatter?.setExag(exag); }, [exag]);
+  useEffect(() => { S.current?.water.set(project.water, project.wind); }, [project.water, project.wind, plantInfo]);
   useEffect(() => { S.current?.scatter?.setWind(project.wind); S.current?.fx.setWind(project.wind); }, [project.wind, plantInfo]);
   useEffect(() => { S.current?.scatter?.setVisible(plants); }, [plants, plantInfo]);
   useEffect(() => { S.current?.scatter?.setRange(reach); }, [reach, plantInfo]);

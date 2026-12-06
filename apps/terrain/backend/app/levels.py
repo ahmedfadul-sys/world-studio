@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, naturegd
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd
 
 ROOT = "World_Game"
 
@@ -24,6 +24,14 @@ func _ready() -> void:
 		nat.set_script(load(loader_path))
 		add_child(nat)
 		nat.call("build", base, base.get_base_dir())
+	# شادر الماء (عمق + انكسار + رغوة) على أسطح TF_Water.
+	var water_path := base.get_base_dir() + "/tools/water_setup.gd"
+	if ResourceLoader.exists(water_path):
+		var ws := Node.new()
+		ws.name = "WaterSetup"
+		ws.set_script(load(water_path))
+		add_child(ws)
+		ws.call("setup", self, base.get_base_dir())
 	# التصادم يُولَّد عند الاستيراد (الاسم Terrain-col)؛ هذا احتياط إن لم يوجد.
 	for n in find_children("Terrain*", "MeshInstance3D", true, false):
 		var has_body := false
@@ -193,6 +201,8 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
             meta.append(info)
         # لا project.godot ولا كاميرا نشطة: المجلد يُدمج في لعبتك مباشرة. كاميرا الطيران اختيارية للمعاينة فقط.
         z.writestr(f"{ROOT}/tools/nature_loader.gd", naturegd.NATURE_GD)
+        for rel, txt in waterfx.files(project).items():
+            z.writestr(f"{ROOT}/{rel}", txt)
         for rel, txt in wind_mod.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
         z.writestr(f"{ROOT}/tools/fly_camera.gd", godotenv.FLY_GD)
