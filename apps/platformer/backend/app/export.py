@@ -204,7 +204,7 @@ def export_zip(stage: Stage) -> bytes:
     sub = slice(None, None, k)
     path = {"pos": cl["pos"][sub].round(3).tolist(), "f": cl["f"][sub].round(4).tolist(), "u": cl["u"][sub].round(4).tolist(), "r": cl["r"][sub].round(4).tolist(),
             "width": cl["width"][sub].round(3).tolist(), "s": cl["s"][sub].round(3).tolist(), "solid": cl["solid"][sub].tolist(), "length_m": b["stats"]["length_m"]}
-    pieces = [{"id": p.id, "name": p.name, "kind": p.kind, "style": p.style} for p in stage.pieces]
+    pieces = [{"id": p.id, "name": p.name, "kind": p.kind, "style": p.style} for p in stage.segs()]
     start = next((m for m in b["markers"] if m["kind"] == "start"), None) or {"pos": [float(x) for x in cl["pos"][0]]}
     meta = {"format": 1, "name": stage.name, "coordinate_system": "Y up, metres; the path starts at the origin heading +X; right = forward x up",
             "path": path, "pieces": pieces, "markers": b["markers"], "ground_y": b["ground_y"], "stats": b["stats"], "kill_y": b["ground_y"] - 20.0, "start": start}

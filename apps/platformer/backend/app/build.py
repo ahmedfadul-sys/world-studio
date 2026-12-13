@@ -14,7 +14,7 @@ def _b64(a: np.ndarray) -> str:
 
 def marker_world(stage: Stage, cl: dict) -> list[dict]:
     out = []
-    ids = {p.id: i for i, p in enumerate(stage.pieces)}
+    ids = {p.id: i for i, p in enumerate(stage.segs())}
     for m in stage.markers:
         pi = ids.get(m.piece)
         if pi is None:
@@ -57,8 +57,9 @@ def build(stage: Stage, with_decor: bool = True) -> dict:
                 warn.append(f"طبقة الخلفية «{layer.id}» أُهملت: تجاوز حد {MAX_DECOR_TRIS:,} مثلث للخلفية")
                 continue
             tris += len(m["idx"]); layers[layer.id] = m
+    cross = geometry.crossings(cl, stage) if len(cl["pos"]) else []
     tri_track = int(sum(len(v["idx"]) for v in track.values()))
-    return {"cl": cl, "track": track, "ground": ground, "decor": layers, "ground_y": gy, "markers": marker_world(stage, cl),
+    return {"cl": cl, "track": track, "ground": ground, "decor": layers, "ground_y": gy, "markers": marker_world(stage, cl), "crossings": cross,
             "stats": {"length_m": float(cl["s"][-1]) if len(cl["s"]) else 0.0, "track_tris": tri_track, "decor_tris": tris, "samples": int(len(cl["pos"])),
                       "bbox_min": [float(x) for x in cl["pos"].min(0)] if len(cl["pos"]) else [0, 0, 0], "bbox_max": [float(x) for x in cl["pos"].max(0)] if len(cl["pos"]) else [0, 0, 0]},
             "warnings": warn}
@@ -80,4 +81,15 @@ def preview_payload(stage: Stage) -> dict:
     samples = {"pos": cl["pos"][sub].round(3).tolist(), "f": cl["f"][sub].round(4).tolist(), "u": cl["u"][sub].round(4).tolist(), "r": cl["r"][sub].round(4).tolist(),
                "width": cl["width"][sub].round(3).tolist(), "piece": cl["piece"][sub].tolist(), "t": cl["t"][sub].round(4).tolist(), "s": cl["s"][sub].round(3).tolist(),
                "solid": cl["solid"][sub].tolist()}
-    return {"materials": mats, "decor": dec, "samples": samples, "markers": b["markers"], "stats": b["stats"], "warnings": b["warnings"], "ground_y": b["ground_y"]}
+    bad = [c for c in b["crossings"] if c["bad"]]
+    if bad:
+        b["warnings"].append(f"المسار يتقاطع مع نفسه في {len(bad)} موضع بلا ارتفاع كافٍ للجسر (علامة ✕ حمراء في الرسم). ارفع أحد المقطعين أو اضغط «جسور تلقائية».")
+    cl2 = b["cl"]
+    if stage.mode == "spline" and len(cl2["pos"]) > 3:
+        h = np.arctan2(cl2["f"][:, 2], cl2["f"][:, 0]); dh = np.abs((np.diff(h) + np.pi) % (2 * np.pi) - np.pi); ds = np.maximum(1e-6, np.diff(cl2["s"]))
+        ok = (ds > 1e-3) & cl2["solid"][1:] & cl2["solid"][:-1] & (np.abs(cl2["f"][1:, 1]) < 0.7)
+        rad = np.where(ok & (dh > 1e-6), ds / np.maximum(dh, 1e-9), np.inf)
+        tight = rad < cl2["width"][1:] * 0.5
+        if tight.any():
+            b["warnings"].append(f"منحنيات ضيقة: أصغر نصف قطر ≈ {float(rad.min()):.1f} م وهو أقل من نصف عرض المسار، فيلتف السطح على نفسه. أبعد النقاط عن بعضها أو قلّل العرض.")
+    return {"materials": mats, "decor": dec, "crossings": [{k: v for k, v in c.items() if k in ("x", "z", "y1", "y2", "dy", "need", "bad")} for c in b["crossings"]], "samples": samples, "markers": b["markers"], "stats": b["stats"], "warnings": b["warnings"], "ground_y": b["ground_y"]}

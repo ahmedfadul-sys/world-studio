@@ -189,7 +189,8 @@ export default function Viewport3D({ preview, stage, selIndex, mode, apiRef, onS
     const bb = preview.stats;
     st.bbox = new THREE.Box3(new THREE.Vector3(...bb.bbox_min).addScalar(-10), new THREE.Vector3(...bb.bbox_max).addScalar(10));
     placeSun(st);
-    if (!st.fitted) { st.fitted = true; apiRef.current?.fit(); }
+    const diam = bb.bbox_max.reduce((a, m, i) => a + (m - bb.bbox_min[i]) ** 2, 0) ** 0.5;
+    if (!st.fitted || diam > (st.fitDiam ?? 1) * 1.6 || diam < (st.fitDiam ?? 1) * 0.55) { st.fitted = true; st.fitDiam = Math.max(diam, 20); apiRef.current?.fit(); }
     if (preview.samples.pos.length) st.player.position.set(...(preview.samples.pos[0] as [number, number, number]));
   }, [preview]);
 

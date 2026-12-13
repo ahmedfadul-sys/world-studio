@@ -131,3 +131,64 @@ def test_empty_stage_export_rejected_and_api():
     assert z.status_code == 200 and z.content[:2] == b"PK"
     bad = dict(st); bad["pieces"] = [dict(st["pieces"][0], width_m=-1)]
     assert c.post("/api/preview", json=bad).status_code == 422
+
+
+def _spline(*xy, **kw):
+    from app.schemas import Point
+    return Stage(mode="spline", points=[Point(id=f"p{i}", x=x, z=z, y=y, width_m=kw.get("w", 8)) for i, (x, z, y) in enumerate(xy)], closed=kw.get("closed", False))
+
+
+def test_spline_passes_through_points_with_smooth_frames():
+    st = _spline((0, 0, 0), (50, 0, 0), (100, 40, 5), (150, 40, 5))
+    cl = geometry.centerline(st)
+    for p in st.points:
+        d = np.linalg.norm(cl["pos"] - np.array([p.x, p.y, p.z]), axis=1).min()
+        assert d < 0.3
+    assert np.allclose(np.linalg.norm(cl["f"], axis=1), 1, atol=1e-6) and np.allclose(np.linalg.norm(cl["r"], axis=1), 1, atol=1e-6)
+    assert cl["f"][1:-1].dot([1, 0, 0]).min() > -0.2                # يتقدم دائماً نحو +X تقريباً
+    assert np.abs(np.einsum("ij,ij->i", cl["f"], cl["u"])).max() < 1e-6
+    assert cl["u"][:, 1].min() > 0.9                                  # السطح أفقي تقريباً (لا ميلان)
+    # لا قفزات: المسافة بين عيّنات متتالية صغيرة (باستثناء تكرار نقطة المفصل = 0)
+    assert np.linalg.norm(np.diff(cl["pos"], axis=0), axis=1).max() < 3.0
+
+
+def test_spline_width_style_gap_and_build():
+    st = _spline((0, 0, 0), (40, 0, 0), (80, 0, 0), (120, 0, 0))
+    st.points[0].width_m = 6; st.points[1].width_m = 14; st.points[1].gap_after = True
+    cl = geometry.centerline(st)
+    assert cl["width"][0] == pytest.approx(6) and cl["width"].max() == pytest.approx(14, abs=0.01)
+    assert (~cl["solid"]).any()
+    b = build.build(st)
+    pts = np.concatenate([m["pos"] for m in b["track"].values()])
+    assert not ((pts[:, 0] > 41) & (pts[:, 0] < 79)).any()
+
+
+def test_closed_spline_is_a_loop_circuit():
+    st = _spline((0, 0, 0), (80, 0, 0), (80, 0, 80), (0, 0, 80), closed=True)
+    cl = geometry.centerline(st)
+    assert np.linalg.norm(cl["pos"][0] - cl["pos"][-1]) < 1e-6
+    assert len(set(cl["piece"].tolist())) == 4
+
+
+def test_self_crossing_is_detected_and_autobridge_fixes_it():
+    st = presets.sample_spline()
+    cr = geometry.crossings(geometry.centerline(st), st)
+    assert any(c["bad"] for c in cr)
+    fixed = presets.autobridges(st)
+    cr2 = geometry.crossings(geometry.centerline(fixed), fixed)
+    assert cr2 and not any(c["bad"] for c in cr2)
+    p = build.preview_payload(st)
+    assert any("يتقاطع" in w for w in p["warnings"]) and p["crossings"]
+    assert not build.preview_payload(fixed)["warnings"]
+
+
+def test_spline_export_and_api():
+    c = TestClient(app)
+    st = c.get("/api/sample_spline").json()
+    assert st["mode"] == "spline" and len(st["points"]) >= 10
+    fixed = c.post("/api/autobridges", json=st).json()
+    assert c.post("/api/preview", json=fixed).json()["stats"]["length_m"] > 800
+    z = zipfile.ZipFile(io.BytesIO(c.post("/api/export", json=fixed).content))
+    meta = json.loads(z.read("World_Game/platformer/DrawnDemo/stage.json"))
+    assert meta["path"]["length_m"] > 800 and len(meta["markers"]) == 2
+    assert c.post("/api/export", json=dict(st, points=[])).status_code == 422

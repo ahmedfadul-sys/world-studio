@@ -1,6 +1,6 @@
 """قوالب جاهزة (أنماط + خلفية + سماء) ومرحلة تجريبية."""
 from __future__ import annotations
-from .schemas import DecorLayer, Ground, Marker, Piece, Sky, Stage, Style
+from .schemas import DecorLayer, Ground, Marker, Piece, Point, Sky, Stage, Style
 
 
 def _d(**k):
@@ -83,4 +83,41 @@ def sample_stage() -> Stage:
                Marker(id="m_spring", kind="spring", piece="run1", t=0.5), Marker(id="m_cp2", kind="checkpoint", piece="run2", t=0.7),
                Marker(id="m_goal", kind="goal", piece="goal", t=0.7)]
     s = Stage(name="GreenHillDemo", pieces=pieces, markers=markers)
+    return apply_theme(s, "green_hill")
+
+
+def autobridges(stage: Stage, passes: int = 12) -> Stage:
+    """يرفع المقطع العلوي عند كل تقاطع ضيّق الارتفاع (نقطتا المقطع كاملاً، والجارتان بنصف الرفع لتخفيف الميل)."""
+    from . import geometry
+    st = stage.model_copy(deep=True)
+    n = len(st.points)
+    if st.mode != "spline" or n < 3:
+        return st
+    for _ in range(passes):
+        bad = [c for c in geometry.crossings(geometry.centerline(st), st) if c["bad"]]
+        if not bad:
+            break
+        c = max(bad, key=lambda q: q["need"] - q["dy"])
+        k = c["upper_piece"]
+        target = c["lower_y"] + c["need"] + 0.5
+        raise_by = max(0.0, target - min(st.points[k].y, st.points[(k + 1) % n].y))
+        for j in (k, (k + 1) % n):
+            st.points[j].y = max(st.points[j].y, target)
+        for raw in (k - 1, k + 2):
+            if st.closed or 0 <= raw < n:
+                j = raw % n
+                if st.points[j].y < target:
+                    st.points[j].y += raise_by * 0.5
+    return st
+
+
+def sample_spline() -> Stage:
+    """مسار مرسوم تجريبي بشكل متعرّج يمرّ فوق نفسه مرة (حلقة أفقية) مثل رسم الورقة."""
+    xy = [(0, 0), (60, -8), (120, 10), (170, 60), (190, 130), (150, 190), (80, 200), (30, 160), (50, 110), (110, 100), (150, 125), (140, 170),
+          (100, 190), (60, 150), (80, 90), (140, 50), (230, 30), (300, 70), (330, 140)]
+    ys = [0, 0, 2, 6, 10, 10, 8, 6, 6, 9, 14, 18, 18, 12, 6, 3, 2, 2, 0]
+    pts = [Point(id=f"pt{i + 1}", x=x, z=z, y=y, width_m=10 if i % 6 else 12, bank_deg=0) for i, ((x, z), y) in enumerate(zip(xy, ys))]
+    pts[7].gap_after = False
+    s = Stage(name="DrawnDemo", mode="spline", points=pts,
+              markers=[Marker(id="m_start", kind="start", piece="pt1", t=0.2), Marker(id="m_goal", kind="goal", piece="pt18", t=0.7)])
     return apply_theme(s, "green_hill")

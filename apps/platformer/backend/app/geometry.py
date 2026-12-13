@@ -27,7 +27,127 @@ def total_length(stage: Stage) -> float:
     return sum(piece_length(p) for p in stage.pieces)
 
 
+def _cr_segment(P0, P1, P2, P3, m: int) -> np.ndarray:
+    """Catmull-Rom مركزي (alpha=0.5) بين P1 وP2: m عيّنة t∈[0,1) (بدون النهاية)."""
+    def tj(ti, a, b):
+        return ti + max(1e-6, float(np.linalg.norm(b - a))) ** 0.5
+    t0 = 0.0; t1 = tj(t0, P0, P1); t2 = tj(t1, P1, P2); t3 = tj(t2, P2, P3)
+    t = np.linspace(t1, t2, m, endpoint=False)[:, None]
+    A1 = (t1 - t) / (t1 - t0) * P0 + (t - t0) / (t1 - t0) * P1
+    A2 = (t2 - t) / (t2 - t1) * P1 + (t - t1) / (t2 - t1) * P2
+    A3 = (t3 - t) / (t3 - t2) * P2 + (t - t2) / (t3 - t2) * P3
+    B1 = (t2 - t) / (t2 - t0) * A1 + (t - t0) / (t2 - t0) * A2
+    B2 = (t3 - t) / (t3 - t1) * A2 + (t - t1) / (t3 - t1) * A3
+    return (t2 - t) / (t2 - t1) * B1 + (t - t1) / (t2 - t1) * B2
+
+
+def centerline_spline(stage: Stage, step: float | None = None) -> dict:
+    """مسار مرسوم: منحنى Catmull-Rom ناعم يمر بنقاط (x,y,z). الإطار: الأمام = المماس، اليمين = f × (0,1,0)، ثم الميلان الجانبي."""
+    pts = stage.points
+    n = len(pts)
+    empty = {"pos": np.zeros((0, 3)), "f": np.zeros((0, 3)), "u": np.zeros((0, 3)), "r": np.zeros((0, 3)), "width": np.zeros(0), "piece": np.zeros(0, int), "t": np.zeros(0), "s": np.zeros(0), "solid": np.zeros(0, bool), "step": 1.0}
+    if n < 2:
+        return empty
+    P = np.array([[p.x, p.y, p.z] for p in pts], float)
+    closed = stage.closed and n >= 3
+    nseg = n if closed else n - 1
+    chord = sum(float(np.linalg.norm(P[(i + 1) % n] - P[i])) for i in range(nseg))
+    step = step or float(min(2.0, max(0.4, chord * 1.1 / 4000)))
+    rows_pos, rows_seg, rows_t = [], [], []
+    for i in range(nseg):
+        a, b = P[i], P[(i + 1) % n]
+        p0 = P[(i - 1) % n] if (closed or i > 0) else 2 * a - b
+        p3 = P[(i + 2) % n] if (closed or i + 2 < n) else 2 * b - a
+        m = max(4, int(math.ceil(float(np.linalg.norm(b - a)) * 1.15 / step)))
+        seg = _cr_segment(p0, a, b, p3, m)
+        rows_pos.append(seg); rows_seg.append(np.full(m, i)); rows_t.append(np.linspace(0, 1, m, endpoint=False))
+    dense = np.concatenate(rows_pos + [P[(nseg) % n][None, :]])               # عيّنات فريدة + النقطة الأخيرة
+    seg_i = np.concatenate(rows_seg + [np.array([nseg - 1])]); t_i = np.concatenate(rows_t + [np.array([1.0])])
+    N = len(dense)
+    if closed:
+        tan = np.roll(dense, -1, axis=0) - np.roll(dense, 1, axis=0); tan[-1] = dense[1] - dense[-2]; tan[0] = dense[1] - dense[-2]
+    else:
+        tan = np.gradient(dense, axis=0)
+    tan /= np.maximum(1e-9, np.linalg.norm(tan, axis=1, keepdims=True))
+    # كرّر عيّنة المفصل: كل مقطع يبدأ بنقطته وينتهي بنقطة المقطع التالي (كما في وضع القطع)
+    out_idx, out_seg, out_t = [], [], []
+    for i in range(nseg):
+        sel = np.flatnonzero(seg_i == i)
+        sel = sel[t_i[sel] < 1.0]
+        idx = list(sel) + [int(sel[-1]) + 1]
+        out_idx += idx; out_seg += [i] * len(idx); out_t += list(t_i[sel]) + [1.0]
+    out_idx = np.array(out_idx) % N if closed else np.minimum(np.array(out_idx), N - 1)
+    out_seg, out_t = np.array(out_seg), np.array(out_t)
+    pos, f = dense[out_idx], tan[out_idx]
+    up_w = np.array([0.0, 1.0, 0.0])
+    r = np.cross(f, up_w)
+    bad = np.linalg.norm(r, axis=1) < 1e-6
+    r[bad] = np.array([0.0, 0.0, 1.0])
+    r /= np.linalg.norm(r, axis=1, keepdims=True)
+    u0 = np.cross(r, f)
+    w_pts = np.array([p.width_m for p in pts]); b_pts = np.array([p.bank_deg for p in pts])
+    sm = _smooth(out_t)
+    nxt = (out_seg + 1) % n
+    width = w_pts[out_seg] * (1 - sm) + w_pts[nxt] * sm
+    bank = np.radians(b_pts[out_seg] * (1 - sm) + b_pts[nxt] * sm)
+    cb, sb = np.cos(bank)[:, None], np.sin(bank)[:, None]
+    u = u0 * cb - r * sb
+    r2 = r * cb + u0 * sb
+    seglen = np.linalg.norm(np.diff(pos, axis=0), axis=1)
+    s = np.concatenate([[0.0], np.cumsum(seglen)])
+    gap = np.array([p.gap_after for p in pts])
+    return {"pos": pos, "f": f, "u": u, "r": r2, "width": width, "piece": out_seg.astype(int), "t": out_t, "s": s, "solid": ~gap[out_seg], "step": step}
+
+
+def crossings(cl: dict, stage: Stage, clearance_extra: float = 3.0) -> list[dict]:
+    """تقاطعات المسار مع نفسه في المسقط الأفقي. تُعاد مع فرق الارتفاع، والحاجة لجسر إن كان الفرق أقل من سُمك + هامش."""
+    solid = cl["solid"]
+    idx = np.flatnonzero(solid)
+    if len(idx) < 8:
+        return []
+    k = max(1, len(idx) // 1200)
+    idx = idx[::k]
+    P = cl["pos"][idx][:, [0, 2]]
+    Y = cl["pos"][idx][:, 1]
+    S = cl["s"][idx]
+    W = cl["width"][idx]
+    A, B = P[:-1], P[1:]
+    out = []
+    segs = stage.segs()
+    for i in range(len(A) - 1):
+        d1 = B[i] - A[i]
+        d2 = B - A
+        den = d1[0] * d2[:, 1] - d1[1] * d2[:, 0]
+        w = A - A[i]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (w[:, 0] * d2[:, 1] - w[:, 1] * d2[:, 0]) / den
+            u = (w[:, 0] * d1[1] - w[:, 1] * d1[0]) / den
+        hit = np.flatnonzero((den != 0) & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1) & (np.abs(S[:-1] - S[i]) > (W[i] + W[:-1]) * 1.2 + 6))
+        for j in hit:
+            if j <= i:
+                continue
+            pt = A[i] + d1 * t[j]
+            y1, y2 = float(Y[i] + (Y[i + 1] - Y[i]) * t[j]), float(Y[j] + (Y[j + 1] - Y[j]) * u[j])
+            hi = i if y1 >= y2 else int(j)
+            depth = max((stage.style_of(segs[int(cl["piece"][idx[x]])])[1].wall_depth_m for x in (i, int(j))), default=1.0)
+            clear = depth + clearance_extra
+            out.append({"s1": float(S[i]), "s2": float(S[j]), "x": float(pt[0]), "z": float(pt[1]), "y1": y1, "y2": y2, "dy": abs(y1 - y2), "need": clear, "bad": abs(y1 - y2) < clear,
+                        "upper_piece": int(cl["piece"][idx[hi]]), "lower_y": min(y1, y2)})
+    # دمج التقاطعات المتجاورة (نفس الموضع)
+    merged = []
+    for c in out:
+        if not any(abs(c["x"] - m["x"]) < 4 and abs(c["z"] - m["z"]) < 4 and abs(c["s1"] - m["s1"]) < 20 for m in merged):
+            merged.append(c)
+    return merged
+
+
 def centerline(stage: Stage, step: float | None = None) -> dict:
+    if stage.mode == "spline":
+        return centerline_spline(stage, step)
+    return _centerline_pieces(stage, step)
+
+
+def _centerline_pieces(stage: Stage, step: float | None = None) -> dict:
     """عيّنات الخط المركزي. كل عيّنة: pos, f, u (إطار مع الميلان الجانبي), r, width, piece (فهرس), t (0..1 داخل القطعة), s (طول متراكم), solid (False داخل فجوة)."""
     total = max(1.0, total_length(stage))
     step = step or float(min(2.0, max(0.4, total / 4000)))
@@ -181,7 +301,7 @@ def build_track(stage: Stage, cl: dict) -> dict:
     acc = MeshAcc()
     n_all = len(cl["pos"])
     for pi, i0, i1 in surface_runs(cl):
-        piece = stage.pieces[pi]
+        piece = stage.segs()[pi]
         sname, st = stage.style_of(piece)
         idx = np.arange(i0, i1 + 1)
         lip = min(st.lip_width_m, float(cl["width"][idx].min()) / 2 - 0.05) if st.lip_width_m > 0 else 0.0

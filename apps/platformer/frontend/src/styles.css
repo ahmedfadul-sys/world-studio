@@ -59,3 +59,13 @@ input:focus-visible, select:focus-visible, button:focus-visible { outline:2px so
 .hud { position:absolute; top:8px; inset-inline-start:10px; background:#0009; color:#fff; padding:2px 8px; border-radius:6px; font-size:12px; direction:ltr; }
 .keys { position:absolute; bottom:8px; inset-inline-start:10px; background:#0009; color:#fff; padding:3px 10px; border-radius:6px; font-size:12.5px; }
 .plan { height:190px; width:100%; display:block; border-top:1px solid var(--line); cursor:pointer; }
+
+.seg.wide { width:100%; margin:8px 0 4px; } .seg.wide button { flex:1; }
+.stack { flex:1; min-height:0; display:flex; flex-direction:column; min-width:0; }
+.stack .vp { flex:1; min-height:0; }
+.stack.l-split { flex-direction:row; } .stack.l-split .vp, .stack.l-split .pe-wrap { flex:1; min-width:0; }
+.stack.l-2d .vp { display:none; } .stack.l-3d .pe-wrap { display:none; }
+.pe-wrap { flex:1; min-width:0; min-height:0; position:relative; border-inline-start:1px solid var(--line); }
+.pe { position:absolute; inset:0; display:flex; flex-direction:column; }
+.pe canvas { display:block; }
+.pe-tools { height:32px; display:flex; align-items:center; gap:10px; padding:0 8px; border-bottom:1px solid var(--line); background:var(--panel); white-space:nowrap; overflow:hidden; }

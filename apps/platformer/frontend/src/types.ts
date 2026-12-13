@@ -17,6 +17,7 @@ export interface Piece {
   id: string; name: string; kind: PieceKind; length_m: number; radius_m: number; angle_deg: number; pitch_deg: number; shift_m: number;
   ease: boolean | null; width_m: number; width_end_m: number | null; bank_deg: number; style: string;
 }
+export interface Point { id: string; name: string; x: number; z: number; y: number; width_m: number; bank_deg: number; style: string; gap_after: boolean }
 export type MarkerKind = "start" | "goal" | "checkpoint" | "spring" | "ring" | "enemy" | "hazard" | "item";
 export const MARKER_LABEL: Record<MarkerKind, string> = { start: "بداية", goal: "نهاية", checkpoint: "نقطة حفظ", spring: "نابض", ring: "حلقات/عملات", enemy: "عدو", hazard: "خطر", item: "عنصر" };
 export const MARKER_COLOR: Record<MarkerKind, number> = { start: 0x2ecc71, goal: 0xe74c3c, checkpoint: 0x3498db, spring: 0xf1c40f, ring: 0xffd54a, enemy: 0xc0392b, hazard: 0xe67e22, item: 0x9b59b6 };
@@ -29,14 +30,15 @@ export interface DecorLayer {
 }
 export interface Ground { kind: "none" | "ground" | "sea"; surface: Surface; color_a: string; color_b: string; tile_m: number; level_m: number | null; margin_m: number; alpha: number }
 export interface Sky { top: string; horizon: string; fog_color: string; fog_density: number; sun_elevation_deg: number; sun_azimuth_deg: number; sun_color: string; sun_energy: number; ambient: number }
-export interface Stage { name: string; pieces: Piece[]; styles: Record<string, Style>; markers: Marker[]; decor: DecorLayer[]; ground: Ground; sky: Sky }
+export interface Stage { name: string; mode: "pieces" | "spline"; points: Point[]; closed: boolean; pieces: Piece[]; styles: Record<string, Style>; markers: Marker[]; decor: DecorLayer[]; ground: Ground; sky: Sky }
 
 export interface MatPayload { key: string; meta: { style: string; part: string; surface: Surface; a: string; b: string; tile: number; rough: number; alpha?: number }; pos: string; normal: string; uv: string; idx: string; n: number; tris: number }
 export interface DecorPayload { id: string; kind: DecorKind; pos: string; color: string; idx: string; n: number; count: number }
 export interface Samples { pos: number[][]; f: number[][]; u: number[][]; r: number[][]; width: number[]; piece: number[]; t: number[]; s: number[]; solid: boolean[] }
 export interface MarkerWorld { id: string; kind: MarkerKind; label: string; piece: string; pos: number[]; forward: number[]; up: number[] }
+export interface Crossing { x: number; z: number; y1: number; y2: number; dy: number; need: number; bad: boolean }
 export interface Preview {
-  materials: MatPayload[]; decor: DecorPayload[]; samples: Samples; markers: MarkerWorld[]; ground_y: number; warnings: string[];
+  crossings: Crossing[]; materials: MatPayload[]; decor: DecorPayload[]; samples: Samples; markers: MarkerWorld[]; ground_y: number; warnings: string[];
   stats: { length_m: number; track_tris: number; decor_tris: number; samples: number; bbox_min: number[]; bbox_max: number[] };
 }
 

@@ -165,7 +165,7 @@ def ground_level(stage: Stage, cl: dict) -> float:
         return float(stage.ground.level_m)
     if len(cl["pos"]) == 0:
         return -3.0
-    d = np.array([stage.style_of(stage.pieces[int(p)])[1].wall_depth_m for p in cl["piece"]])
+    d = np.array([stage.style_of(stage.segs()[int(p)])[1].wall_depth_m for p in cl["piece"]])
     return float(np.min(cl["pos"][:, 1] - d) - 1.5)
 
 

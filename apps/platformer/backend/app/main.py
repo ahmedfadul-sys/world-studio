@@ -27,6 +27,16 @@ def sample():
     return presets.sample_stage().model_dump()
 
 
+@app.get("/api/sample_spline")
+def sample_spline():
+    return presets.sample_spline().model_dump()
+
+
+@app.post("/api/autobridges")
+def autobridges(stage: Stage):
+    return presets.autobridges(stage).model_dump()
+
+
 @app.post("/api/theme/{theme}")
 def theme(theme: str, stage: Stage):
     if theme not in presets.THEMES:

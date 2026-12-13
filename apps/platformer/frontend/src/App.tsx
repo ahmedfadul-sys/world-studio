@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { applyTheme, download, exportZip, fetchPreview, fetchSample, fetchThemes, textureUrl } from "./api";
+import { applyTheme, autoBridges, download, exportZip, fetchPreview, fetchSample, fetchSampleSpline, fetchThemes, textureUrl } from "./api";
+import PlanEditor from "./PlanEditor";
 import PlanView from "./PlanView";
 import Viewport3D, { type Mode, type ViewApi } from "./Viewport3D";
 import {
   DECOR_LABEL, KIND_ICON, KIND_LABEL, MARKER_LABEL, SURFACES, defaultPiece,
-  type DecorKind, type DecorLayer, type Marker, type MarkerKind, type Piece, type PieceKind, type Preview, type Stage, type Style,
+  type DecorKind, type DecorLayer, type Marker, type MarkerKind, type Piece, type Point, type PieceKind, type Preview, type Stage, type Style,
 } from "./types";
 
 const KEY = "pf_stage_v1";
@@ -39,6 +40,9 @@ export default function App() {
   const [themes, setThemes] = useState<{ id: string; label: string }[]>([]);
   const [perf, setPerf] = useState("");
   const [showPlan, setShowPlan] = useState(true);
+  const [layout, setLayout] = useState<"split" | "2d" | "3d">("split");
+  const [selPt, setSelPt] = useState<string | null>(null);
+  const [snap, setSnap] = useState(false);
   const api = useRef<ViewApi | null>(null);
   const hist = useRef<string[]>([]);
 
@@ -63,6 +67,11 @@ export default function App() {
     const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).matches("input,select")) { e.preventDefault(); undo(); } };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   }, [undo]);
+  const delRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if ((e.key === "Delete" || e.key === "Backspace") && !(e.target as HTMLElement).matches("input,select,textarea")) delRef.current(); };
+    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
+  }, []);
 
   // معاينة من الخادم (مصدر واحد للهندسة) بعد تأخير قصير
   const key = useMemo(() => (stage ? JSON.stringify(stage) : ""), [stage]);
@@ -81,8 +90,8 @@ export default function App() {
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 5000); };
   if (!stage) return <div className="boot">{err ?? "جارٍ التحميل…"}</div>;
-  const selIndex = stage.pieces.findIndex((p) => p.id === sel);
-  const piece = stage.pieces[selIndex] as Piece | undefined;
+  const selIndex = stage.mode === "spline" ? stage.points.findIndex((p) => p.id === selPt) : stage.pieces.findIndex((p) => p.id === sel);
+  const piece = (stage.mode === "pieces" ? stage.pieces[selIndex] : undefined) as Piece | undefined;
   const styleNames = Object.keys(stage.styles);
   const style = stage.styles[styleSel] ?? stage.styles[styleNames[0]];
 
@@ -97,6 +106,22 @@ export default function App() {
   const move = (d: number) => edit((s) => { const i = s.pieces.findIndex((p) => p.id === sel), j = i + d; if (i < 0 || j < 0 || j >= s.pieces.length) return; [s.pieces[i], s.pieces[j]] = [s.pieces[j], s.pieces[i]]; });
   const dup = () => edit((s) => { const i = s.pieces.findIndex((p) => p.id === sel); if (i < 0) return; const c = { ...s.pieces[i], id: uid("p", s.pieces.map((p) => p.id)) }; s.pieces.splice(i + 1, 0, c); setSel(c.id); });
   const del = () => edit((s) => { const i = s.pieces.findIndex((p) => p.id === sel); if (i < 0) return; s.pieces.splice(i, 1); s.markers = s.markers.filter((m) => s.pieces.some((p) => p.id === m.piece)); setSel(s.pieces[Math.min(i, s.pieces.length - 1)]?.id ?? null); });
+  const spline = stage.mode === "spline";
+  const segIds: [string, string][] = spline ? stage.points.map((p, i) => [p.id, p.name || `نقطة ${i + 1}`]) : stage.pieces.map((p, i) => [p.id, p.name || `${KIND_LABEL[p.kind]} ${i + 1}`]);
+  const pt = stage.points.find((p) => p.id === selPt) as Point | undefined;
+  const live = (fn: (s: Stage) => void) => setStageRaw((cur) => { if (!cur) return cur; const n = structuredClone(cur); fn(n); return n; });
+  const begin = () => { hist.current.push(key); if (hist.current.length > 80) hist.current.shift(); };
+  const addPoint = (x: number, z: number, y: number, after: number | null) => edit((s) => {
+    const base = s.points[after ?? s.points.length - 1];
+    const np: Point = { id: uid("pt", s.points.map((p) => p.id)), name: "", x, z, y, width_m: base?.width_m ?? 10, bank_deg: 0, style: base?.style ?? "main", gap_after: false };
+    s.points.splice(after === null ? s.points.length : after + 1, 0, np); setSelPt(np.id);
+  });
+  delRef.current = () => { if (stage.mode === "spline" && selPt) delPt(); };
+  const updPt = (patch: Partial<Point>) => edit((s) => { const p = s.points.find((q) => q.id === selPt); if (p) Object.assign(p, patch); });
+  const delPt = () => edit((s) => { const i = s.points.findIndex((p) => p.id === selPt); if (i < 0) return; s.points.splice(i, 1); s.markers = s.markers.filter((m) => s.points.some((p) => p.id === m.piece)); setSelPt(s.points[Math.min(i, s.points.length - 1)]?.id ?? null); });
+  const switchPath = async (m: "pieces" | "spline") => { if (m === stage.mode) return; edit((s) => { s.mode = m; s.markers = []; }); setSelPt(null); setSel(null); if (m === "spline") setLayout("split"); };
+  const bridges = async () => { try { begin(); setStageRaw(await autoBridges(stage)); flash("رُفعت المقاطع العلوية عند التقاطعات"); } catch (e: any) { setErr(String(e.message ?? e)); } };
+  const badCross = preview?.crossings.filter((c) => c.bad).length ?? 0;
   const setStyle = (patch: Partial<Style>) => edit((s) => { Object.assign(s.styles[styleSel], patch); });
 
   const doExport = async () => {
@@ -119,6 +144,34 @@ export default function App() {
           {preview?.warnings.map((w, i) => <div className="warn" key={i}>{w}</div>)}
 
           {tab === "path" && <>
+            <div className="seg wide"><button className={!spline ? "on" : ""} onClick={() => switchPath("pieces")}>تركيب بالقطع</button><button className={spline ? "on" : ""} onClick={() => switchPath("spline")}>رسم 2D بالنقاط</button></div>
+            {spline ? <>
+              <h2>رسم المسار على اللوحة</h2>
+              <p className="hint">انقر على اللوحة لوضع النقاط بالترتيب من البداية إلى النهاية؛ يمرّ بها منحنى ناعم ويتحول فوراً إلى 3D. اسحب النقطة لتحريكها، وانقر على المنحنى لإدراج نقطة. الارتفاع من القطاع السفلي (اسحب النقطة رأسياً) أو من الحقول هنا. العرض واللون لكل مقطع من خصائص نقطته.</p>
+              <div className="adds">
+                <button onClick={async () => { begin(); setStageRaw(await fetchSampleSpline()); setSelPt(null); }}>مثال مرسوم</button>
+                <button className={badCross ? "danger" : ""} onClick={bridges}>جسور تلقائية{badCross ? ` (${badCross})` : ""}</button>
+                <button onClick={() => edit((s) => { s.points = []; s.markers = []; setSelPt(null); })}>مسح الرسم</button>
+              </div>
+              <Field label="مسار مغلق (حلبة)"><input type="checkbox" checked={stage.closed} onChange={(e) => edit((s) => { s.closed = e.target.checked; })} /></Field>
+              <Field label="محاذاة النقاط للشبكة (5 م)"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /></Field>
+              <ol className="plist">
+                {stage.points.map((p, i) => <li key={p.id} className={p.id === selPt ? "on" : ""} onClick={() => setSelPt(p.id)}><span className="ic">{i + 1}</span><b>{p.name || `نقطة ${i + 1}`}</b><em>ارتفاع {p.y.toFixed(1)} م{p.gap_after ? " · فجوة" : ""}</em><span className="w">{p.width_m}م</span></li>)}
+                {stage.points.length === 0 && <li className="empty">لا نقاط بعد. انقر على اللوحة.</li>}
+              </ol>
+              {pt && <div className="editor">
+                <div className="row"><button className="danger" onClick={delPt}>حذف النقطة (Delete)</button></div>
+                <Field label="الاسم"><input value={pt.name} onChange={(e) => updPt({ name: e.target.value })} /></Field>
+                <Field label="الارتفاع y (م)"><Num value={pt.y} min={-2000} max={5000} step={0.5} onChange={(v) => updPt({ y: v })} /></Field>
+                <Field label="x (م)"><Num value={pt.x} step={1} onChange={(v) => updPt({ x: v })} /></Field>
+                <Field label="z (م)"><Num value={pt.z} step={1} onChange={(v) => updPt({ z: v })} /></Field>
+                <Field label="عرض المسار (م)"><Num value={pt.width_m} min={1} max={200} step={0.5} onChange={(v) => updPt({ width_m: v })} /></Field>
+                <Field label="ميلان جانبي (°)"><Num value={pt.bank_deg} min={-60} max={60} step={1} onChange={(v) => updPt({ bank_deg: v })} /></Field>
+                <Field label="نمط المقطع التالي"><Sel value={pt.style} onChange={(v) => updPt({ style: v })} options={styleNames.map((n) => [n, n] as [string, string])} /></Field>
+                <Field label="فجوة بعد هذه النقطة"><input type="checkbox" checked={pt.gap_after} onChange={(e) => updPt({ gap_after: e.target.checked })} /></Field>
+                <div className="row"><button onClick={() => edit((s) => { for (const p of s.points) p.width_m = pt.width_m; })}>نفس العرض للكل</button><button onClick={() => edit((s) => { for (const p of s.points) p.style = pt.style; })}>نفس النمط للكل</button></div>
+              </div>}
+            </> : <>
             <h2>قطع المسار (من البداية إلى النهاية)</h2>
             <div className="adds">
               <button onClick={() => addPiece("straight")}>▬ مستقيم</button>
@@ -157,6 +210,7 @@ export default function App() {
               </>}
               {(piece.kind === "arc" || piece.kind === "slope") && <Field label="تنعيم بداية/نهاية الانحناء"><input type="checkbox" checked={piece.ease ?? piece.kind === "slope"} onChange={(e) => upd({ ease: e.target.checked })} /></Field>}
             </div>}
+            </>}
           </>}
 
           {tab === "style" && <>
@@ -230,12 +284,12 @@ export default function App() {
           {tab === "marks" && <>
             <h2>علامات المرحلة</h2>
             <p className="hint">تُصدَّر كعقد Marker3D (بداية، نهاية، نقاط حفظ، نوابض، عناصر…) تضع عندها كائنات لعبتك.</p>
-            <div className="adds">{(Object.keys(MARKER_LABEL) as MarkerKind[]).map((k) => <button key={k} disabled={!stage.pieces.length} onClick={() => edit((s) => { const mk: Marker = { id: uid(k, s.markers.map((x) => x.id)), kind: k, piece: sel && s.pieces.some((p) => p.id === sel) ? sel : s.pieces[0].id, t: 0.5, lateral_m: 0, up_m: 0, label: "" }; s.markers.push(mk); setMarkSel(mk.id); })}>+ {MARKER_LABEL[k]}</button>)}</div>
+            <div className="adds">{(Object.keys(MARKER_LABEL) as MarkerKind[]).map((k) => <button key={k} disabled={!segIds.length} onClick={() => edit((s) => { const cur = spline ? selPt : sel; const mk: Marker = { id: uid(k, s.markers.map((x) => x.id)), kind: k, piece: cur && segIds.some(([i]) => i === cur) ? cur : segIds[0][0], t: 0.5, lateral_m: 0, up_m: 0, label: "" }; s.markers.push(mk); setMarkSel(mk.id); })}>+ {MARKER_LABEL[k]}</button>)}</div>
             <ol className="plist">{stage.markers.map((x) => <li key={x.id} className={x.id === markSel ? "on" : ""} onClick={() => setMarkSel(x.id)}><b>{MARKER_LABEL[x.kind]}</b><em>{x.piece} @ {Math.round(x.t * 100)}%</em></li>)}</ol>
             {(() => { const x = stage.markers.find((q) => q.id === markSel); if (!x) return null; const u = (patch: Partial<Marker>) => edit((s) => { Object.assign(s.markers.find((q) => q.id === markSel)!, patch); });
               return <div className="editor">
                 <div className="row"><button className="danger" onClick={() => edit((s) => { s.markers = s.markers.filter((q) => q.id !== markSel); setMarkSel(null); })}>حذف</button></div>
-                <Field label="القطعة"><Sel value={x.piece} onChange={(v) => u({ piece: v })} options={stage.pieces.map((p, i) => [p.id, p.name || `${KIND_LABEL[p.kind]} ${i + 1}`] as [string, string])} /></Field>
+                <Field label="القطعة"><Sel value={x.piece} onChange={(v) => u({ piece: v })} options={segIds} /></Field>
                 <Field label="الموضع على القطعة (%)"><Num value={Math.round(x.t * 100)} min={0} max={100} step={5} onChange={(v) => u({ t: v / 100 })} /></Field>
                 <Field label="إزاحة جانبية (م)"><Num value={x.lateral_m} min={-200} max={200} step={0.5} onChange={(v) => u({ lateral_m: v })} /></Field>
                 <Field label="ارتفاع عن السطح (م)"><Num value={x.up_m} min={-50} max={200} step={0.5} onChange={(v) => u({ up_m: v })} /></Field>
@@ -248,13 +302,13 @@ export default function App() {
             <Field label="اسم المرحلة (لاتيني)"><input value={stage.name} onChange={(e) => edit((s) => { s.name = e.target.value.replace(/[^A-Za-z0-9_-]/g, "_"); })} /></Field>
             <div className="adds">
               <button onClick={async () => { hist.current.push(key); setStageRaw(await fetchSample()); setSel(null); }}>مرحلة تجريبية</button>
-              <button onClick={() => { hist.current.push(key); setStageRaw({ ...stage, pieces: [], markers: [] }); setSel(null); }}>مسار فارغ</button>
+              <button onClick={() => { hist.current.push(key); setStageRaw({ ...stage, pieces: [], points: [], markers: [] }); setSel(null); setSelPt(null); }}>مسار فارغ</button>
               <button onClick={undo}>تراجع (Ctrl+Z)</button>
               <button onClick={saveProject}>حفظ المشروع</button>
               <label className="btn">فتح مشروع<input type="file" accept=".json" hidden onChange={(e) => e.target.files?.[0] && openProject(e.target.files[0])} /></label>
             </div>
             <h2>التصدير إلى Godot</h2>
-            <button className="primary" disabled={busy || !stage.pieces.length} onClick={doExport}>تصدير المرحلة (ZIP)</button>
+            <button className="primary" disabled={busy || !segIds.length} onClick={doExport}>تصدير المرحلة (ZIP)</button>
             <p className="hint">يحتوي World_Game/platformer/{stage.name}/ : مشهد جاهز (.tscn) فيه المسار والتصادم (يُنشأ عند التشغيل) والسماء والضوء والخلفية والعلامات، وملف stage.json بنقاط المسار، و stage_loader.gd بدوال path_point(s) و closest_s(pos) لربط متحكم لاعبك. لا يحتوي project.godot: انسخ المجلد إلى مشروعك وافتح المشهد.</p>
             <button onClick={shot}>التقاط صورة للعرض الحالي</button>
           </>}
@@ -264,12 +318,17 @@ export default function App() {
       <main className="work">
         <div className="toolbar">
           <div className="seg"><button className={mode === "orbit" ? "on" : ""} onClick={() => setMode("orbit")}>عرض المصمم</button><button className={mode === "run" ? "on" : ""} onClick={() => setMode("run")} disabled={!preview?.samples.pos.length}>▶ تجربة اللعب</button></div>
+          {spline && <div className="seg"><button className={layout === "2d" ? "on" : ""} onClick={() => setLayout("2d")}>رسم 2D</button><button className={layout === "split" ? "on" : ""} onClick={() => setLayout("split")}>مقسوم</button><button className={layout === "3d" ? "on" : ""} onClick={() => setLayout("3d")}>3D</button></div>}
           {mode === "orbit" && <><button onClick={() => api.current?.fit()}>إطار كامل</button><button onClick={() => api.current?.top()}>من أعلى</button><button onClick={() => api.current?.side()}>من الجانب</button></>}
           <button onClick={() => setShowPlan((v) => !v)}>{showPlan ? "إخفاء المخطط" : "إظهار المخطط"}</button>
           <span className="grow" /><span className="mute">{perf}</span>
         </div>
-        <Viewport3D preview={preview} stage={stage} selIndex={selIndex} mode={mode} apiRef={api} onStats={setPerf} />
-        {showPlan && <PlanView preview={preview} selIndex={selIndex} ids={stage.pieces.map((p) => p.id)} onPick={(i) => { const p = stage.pieces[i]; if (p) { setSel(p.id); setTab("path"); } }} />}
+        <div className={`stack ${spline ? "l-" + layout : ""}`}>
+          {spline && <div className="pe-wrap"><PlanEditor stage={stage} preview={preview} sel={selPt} snap={snap} onSelect={setSelPt} onBegin={begin}
+            onMove={(id, x, z) => live((s) => { const p = s.points.find((q) => q.id === id); if (p) { p.x = x; p.z = z; } })} onMoveY={(id, y) => live((s) => { const p = s.points.find((q) => q.id === id); if (p) p.y = y; })} onAdd={addPoint} /></div>}
+          <Viewport3D preview={preview} stage={stage} selIndex={selIndex} mode={mode} apiRef={api} onStats={setPerf} />
+        </div>
+        {showPlan && !spline && <PlanView preview={preview} selIndex={selIndex} ids={stage.pieces.map((p) => p.id)} onPick={(i) => { const p = stage.pieces[i]; if (p) { setSel(p.id); setTab("path"); } }} />}
       </main>
     </div>
   );

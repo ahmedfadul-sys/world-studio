@@ -54,6 +54,19 @@ class Piece(BaseModel):
     style: str = "main"
 
 
+class Point(BaseModel):
+    """نقطة تحكم في مسار مرسوم (وضع الرسم): x,z على المستوى الأفقي (م)، y الارتفاع. المنحنى ناعم يمر بالنقاط."""
+    id: str = Field(..., min_length=1, max_length=40)
+    name: str = Field("", max_length=60)
+    x: float = Field(0, ge=-50000, le=50000)
+    z: float = Field(0, ge=-50000, le=50000)
+    y: float = Field(0, ge=-2000, le=5000)
+    width_m: float = Field(10, ge=1, le=200)
+    bank_deg: float = Field(0, ge=-60, le=60)
+    style: str = "main"                                    # نمط المقطع الممتد من هذه النقطة إلى التالية
+    gap_after: bool = False                                # فجوة (بلا سطح) بين هذه النقطة والتالية
+
+
 class Marker(BaseModel):
     id: str = Field(..., min_length=1, max_length=40)
     kind: Literal["start", "goal", "checkpoint", "spring", "ring", "enemy", "hazard", "item"] = "checkpoint"
@@ -121,7 +134,10 @@ class Sky(BaseModel):
 
 class Stage(BaseModel):
     name: str = Field("Stage1", min_length=1, max_length=40)
+    mode: Literal["pieces", "spline"] = "pieces"           # pieces: تركيب بالقطع، spline: مسار مرسوم بنقاط
     pieces: list[Piece] = Field(default_factory=list, max_length=400)
+    points: list[Point] = Field(default_factory=list, max_length=600)
+    closed: bool = False                                   # (وضع الرسم) مسار مغلق كحلبة
     styles: dict[str, Style] = Field(default_factory=lambda: {"main": Style()})
     markers: list[Marker] = Field(default_factory=list, max_length=500)
     decor: list[DecorLayer] = Field(default_factory=list, max_length=40)
@@ -143,6 +159,14 @@ class Stage(BaseModel):
             if not re.fullmatch(r"[A-Za-z0-9_\-]{1,30}", k):
                 raise ValueError("اسم النمط: حروف لاتينية وأرقام وشرطات فقط")
         return v
+
+    def segs(self) -> list[Piece]:
+        """قطع منطقية موحّدة: في وضع القطع هي pieces، وفي وضع الرسم قطعة لكل مقطع بين نقطتين."""
+        if self.mode == "pieces":
+            return self.pieces
+        n = len(self.points)
+        m = n if self.closed else n - 1
+        return [Piece(id=self.points[i].id, name=self.points[i].name, kind="gap" if self.points[i].gap_after else "straight", width_m=self.points[i].width_m, style=self.points[i].style) for i in range(max(0, m))]
 
     def style_of(self, p: Piece) -> tuple[str, Style]:
         if p.style in self.styles:
