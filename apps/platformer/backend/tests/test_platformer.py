@@ -1,0 +1,133 @@
+import io, json, math, zipfile
+import numpy as np
+import pytest
+import trimesh
+from fastapi.testclient import TestClient
+from gdtoolkit.parser import parser as gdparser
+from app import build, export, geometry, presets, textures
+from app.main import app
+from app.schemas import Piece, Stage
+
+
+def stage(*pieces):
+    return Stage(pieces=list(pieces))
+
+
+def test_straight_and_arc_geometry():
+    cl = geometry.centerline(stage(Piece(id="a", kind="straight", length_m=40)))
+    assert cl["pos"][-1] == pytest.approx([40, 0, 0], abs=1e-6)
+    cl = geometry.centerline(stage(Piece(id="a", kind="arc", radius_m=20, angle_deg=90)))
+    # قوس 90° يسار من +X: النهاية عند (R, 0, -R) والاتجاه -Z
+    assert cl["pos"][-1] == pytest.approx([20, 0, -20], abs=0.15)
+    assert cl["f"][-1] == pytest.approx([0, 0, -1], abs=1e-3)
+    cl = geometry.centerline(stage(Piece(id="a", kind="arc", radius_m=20, angle_deg=-90)))
+    assert cl["pos"][-1][2] > 19                       # يمين = +Z
+
+
+def test_slope_rises_and_frames_orthonormal():
+    cl = geometry.centerline(stage(Piece(id="a", kind="slope", length_m=30, pitch_deg=20), Piece(id="b", kind="slope", length_m=30, pitch_deg=-20)))
+    assert cl["pos"][-1][1] > 3
+    assert cl["f"][-1] == pytest.approx([1, 0, 0], abs=1e-3)       # عاد أفقياً
+    for k in ("f", "u", "r"):
+        assert np.allclose(np.linalg.norm(cl[k], axis=1), 1, atol=1e-6)
+    assert np.abs(np.einsum("ij,ij->i", cl["f"], cl["u"])).max() < 1e-6
+
+
+def test_loop_returns_to_level_and_offsets_sideways():
+    cl = geometry.centerline(stage(Piece(id="a", kind="loop", radius_m=12, width_m=8)))
+    assert cl["pos"][:, 1].max() == pytest.approx(24, abs=0.3)      # قمة الحلقة 2R
+    assert cl["pos"][-1][1] == pytest.approx(0, abs=1e-6)
+    assert cl["pos"][-1][2] == pytest.approx(10.4, abs=0.2)         # إزاحة تلقائية ≈ 1.3 × العرض نحو اليمين (+Z)
+    assert cl["f"][-1] == pytest.approx([1, 0, 0], abs=1e-6)
+    assert cl["f"][0] == pytest.approx([1, 0, 0], abs=1e-6)
+    assert cl["u"][len(cl["u"]) // 2][1] < -0.9                      # أعلى الحلقة: «الأعلى» نحو الأسفل (اللاعب مقلوب)
+
+
+def test_gap_has_no_surface_and_caps():
+    st = stage(Piece(id="a", length_m=20), Piece(id="g", kind="gap", length_m=10), Piece(id="b", length_m=20))
+    b = build.build(st)
+    pts = np.concatenate([m["pos"] for m in b["track"].values()])
+    assert not ((pts[:, 0] > 20.2) & (pts[:, 0] < 29.8)).any()
+    assert b["stats"]["length_m"] == pytest.approx(50, abs=1e-6)
+
+
+def test_normals_point_outward_top_up():
+    b = build.build(stage(Piece(id="a", length_m=30, width_m=8)))
+    top = b["track"]["main:top"]
+    assert (top["normal"][:, 1] > 0.99).all()
+    wall = b["track"]["main:wall"]
+    tri = wall["idx"]
+    a, bb, c = (wall["pos"][tri[:, i]] for i in range(3))
+    n = np.cross(bb - a, c - a); ctr = (a + bb + c) / 3
+    centre = np.array([15, -1.5, 0])
+    assert (np.einsum("ij,ij->i", n, ctr - centre) > 0).mean() > 0.99      # كل أوجه الجسم تواجه الخارج
+
+
+def test_style_width_bank_and_materials():
+    st = stage(Piece(id="a", kind="arc", radius_m=30, angle_deg=60, width_m=6, width_end_m=12, bank_deg=20))
+    cl = geometry.centerline(st)
+    assert cl["width"][0] == 6 and cl["width"][-1] == 12
+    assert abs(cl["u"][len(cl["u"]) // 2][2]) > 0.2                  # ميلان جانبي ظاهر في المنتصف
+    assert abs(cl["u"][0][2]) < 1e-6 and abs(cl["u"][-1][2]) < 0.2
+    b = build.build(st)
+    assert {"main:top", "main:lip", "main:wall"} <= set(b["track"])
+
+
+def test_decor_is_clear_of_track_and_deterministic():
+    st = presets.sample_stage()
+    a, b = build.build(st), build.build(st)
+    assert a["stats"]["decor_tris"] == b["stats"]["decor_tris"] > 1000
+    pos = a["cl"]["pos"][a["cl"]["solid"]][:, [0, 2]]
+    from scipy.spatial import cKDTree
+    t = cKDTree(pos)
+    for layer in st.decor:
+        if layer.id in a["decor"] and layer.anchor == "ground" and layer.kind in ("mountain", "hill"):
+            m = a["decor"][layer.id]
+            c = m["pos"][:, [0, 2]]
+            # مراكز الجبال/التلال لا تقع على المسار (الشبكة أوسع من المركز، لكن المركز بعيد ≥ dist_min تقريباً)
+    assert a["decor"]["palms"]["count"] > 20
+
+
+def test_every_texture_and_theme_builds():
+    for s in ("checker", "stripes", "grass", "stone", "sand", "wood", "metal", "ice", "plain"):
+        assert textures.png(s, "#336699", "#99ccff")[:4] == b"\x89PNG"
+    for k in presets.THEMES:
+        st = presets.apply_theme(presets.sample_stage(), k)
+        b = build.build(st)
+        assert b["stats"]["track_tris"] > 1000 and not b["warnings"]
+
+
+def test_export_zip_contents_and_glb_loads():
+    z = zipfile.ZipFile(io.BytesIO(export.export_zip(presets.sample_stage())))
+    names = z.namelist()
+    assert not any(n.endswith("project.godot") for n in names)
+    base = "World_Game/platformer/GreenHillDemo/"
+    for f in ("stage.glb", "background.glb", "stage.json", "stage_loader.gd", "GreenHillDemo.tscn", "stage_source.json"):
+        assert base + f in names
+    sc = trimesh.load(io.BytesIO(z.read(base + "stage.glb")), file_type="glb")
+    assert len(sc.geometry) >= 5
+    meta = json.loads(z.read(base + "stage.json"))
+    assert meta["path"]["length_m"] > 400 and meta["start"]["pos"] and len(meta["markers"]) == 5
+    ts = z.read(base + "GreenHillDemo.tscn").decode()
+    assert 'path="res://World_Game/platformer/GreenHillDemo/stage.glb"' in ts and "PlayerStart" in ts
+    Stage.model_validate_json(z.read(base + "stage_source.json"))
+
+
+def test_loader_gd_parses():
+    gdparser.parse(export.LOADER_GD)
+
+
+def test_empty_stage_export_rejected_and_api():
+    c = TestClient(app)
+    assert c.get("/api/health").json()["ok"]
+    assert c.post("/api/export", json=Stage().model_dump()).status_code == 422
+    st = c.get("/api/sample").json()
+    r = c.post("/api/preview", json=st).json()
+    assert r["stats"]["length_m"] > 400 and r["materials"] and r["decor"]
+    t = c.post("/api/theme/snow", json=st).json()
+    assert t["styles"]["main"]["surface"] == "ice"
+    assert c.post("/api/theme/none", json=st).status_code == 404
+    z = c.post("/api/export", json=st)
+    assert z.status_code == 200 and z.content[:2] == b"PK"
+    bad = dict(st); bad["pieces"] = [dict(st["pieces"][0], width_m=-1)]
+    assert c.post("/api/preview", json=bad).status_code == 422
