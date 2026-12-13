@@ -65,6 +65,10 @@ class Point(BaseModel):
     bank_deg: float = Field(0, ge=-60, le=60)
     style: str = "main"                                    # نمط المقطع الممتد من هذه النقطة إلى التالية
     gap_after: bool = False                                # فجوة (بلا سطح) بين هذه النقطة والتالية
+    loop: bool = False                                     # حلقة رأسية كاملة عند هذه النقطة (يستمر المسار بعدها بنفس الاتجاه مزاحاً جانبياً)
+    loop_radius_m: float = Field(12, ge=3, le=200)
+    loop_shift_m: float = Field(0, ge=-200, le=200)        # 0 = تلقائي (1.3 × العرض نحو اليمين)
+    loop_style: str = ""                                   # فارغ = نمط النقطة نفسه
 
 
 class Marker(BaseModel):
@@ -160,13 +164,23 @@ class Stage(BaseModel):
                 raise ValueError("اسم النمط: حروف لاتينية وأرقام وشرطات فقط")
         return v
 
+    def loop_points(self) -> list[int]:
+        """فهارس النقاط التي عندها حلقة (يُتجاهل أول نقطة في مسار مغلق)."""
+        if self.mode != "spline":
+            return []
+        return [i for i, p in enumerate(self.points) if p.loop and not (self.closed and i == 0)]
+
     def segs(self) -> list[Piece]:
-        """قطع منطقية موحّدة: في وضع القطع هي pieces، وفي وضع الرسم قطعة لكل مقطع بين نقطتين."""
+        """قطع منطقية موحّدة: في وضع القطع هي pieces؛ وفي وضع الرسم قطعة لكل مقطع بين نقطتين ثم قطعة لكل حلقة (بالترتيب)."""
         if self.mode == "pieces":
             return self.pieces
         n = len(self.points)
-        m = n if self.closed else n - 1
-        return [Piece(id=self.points[i].id, name=self.points[i].name, kind="gap" if self.points[i].gap_after else "straight", width_m=self.points[i].width_m, style=self.points[i].style) for i in range(max(0, m))]
+        m = max(0, n if self.closed else n - 1)
+        out = [Piece(id=self.points[i].id, name=self.points[i].name, kind="gap" if self.points[i].gap_after else "straight", width_m=self.points[i].width_m, style=self.points[i].style) for i in range(m)]
+        for i in self.loop_points():
+            p = self.points[i]
+            out.append(Piece(id=f"{p.id}_loop", name=p.name or "حلقة", kind="loop", radius_m=p.loop_radius_m, width_m=p.width_m, style=p.loop_style or p.style))
+        return out
 
     def style_of(self, p: Piece) -> tuple[str, Style]:
         if p.style in self.styles:

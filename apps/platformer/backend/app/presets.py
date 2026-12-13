@@ -117,7 +117,59 @@ def sample_spline() -> Stage:
           (100, 190), (60, 150), (80, 90), (140, 50), (230, 30), (300, 70), (330, 140)]
     ys = [0, 0, 2, 6, 10, 10, 8, 6, 6, 9, 14, 18, 18, 12, 6, 3, 2, 2, 0]
     pts = [Point(id=f"pt{i + 1}", x=x, z=z, y=y, width_m=10 if i % 6 else 12, bank_deg=0) for i, ((x, z), y) in enumerate(zip(xy, ys))]
-    pts[7].gap_after = False
+    pts[15].loop, pts[15].loop_radius_m = True, 13.0
+    pts[15].style = "main"
     s = Stage(name="DrawnDemo", mode="spline", points=pts,
               markers=[Marker(id="m_start", kind="start", piece="pt1", t=0.2), Marker(id="m_goal", kind="goal", piece="pt18", t=0.7)])
     return apply_theme(s, "green_hill")
+
+
+def pieces_to_points(stage: Stage) -> Stage:
+    """يحوّل مسار القطع إلى نقاط رسم (لتعديله بالسحب). الأقواس/المنحدرات تُؤخذ بعيّنات كافية، والحلقة تصبح خاصية على نقطتها، والفجوة gap_after.
+    العلامات تُمسح (لاختلاف تقسيم المقاطع)."""
+    import math
+    import numpy as np
+    from . import geometry
+    cl = geometry._centerline_pieces(stage)
+    pts: list[Point] = []
+    loop_idx: int | None = None
+    for pi, p in enumerate(stage.pieces):
+        rows = np.flatnonzero(cl["piece"] == pi)
+        if len(rows) == 0:
+            continue
+        def mk(k: int, pid: str) -> Point:
+            f, u, pos = cl["f"][k], cl["u"][k], cl["pos"][k]
+            r0 = np.cross(f, [0.0, 1.0, 0.0]); r0 = r0 / max(1e-9, np.linalg.norm(r0)) if np.linalg.norm(r0) > 1e-6 else np.array([0.0, 0.0, 1.0])
+            u0 = np.cross(r0, f)
+            bank = math.degrees(math.atan2(-float(np.dot(u, r0)), float(np.dot(u, u0))))
+            return Point(id=pid, x=float(pos[0]), y=float(pos[1]), z=float(pos[2]), width_m=float(max(1.0, cl["width"][k])), bank_deg=float(max(-60, min(60, bank))), style=p.style if p.style in stage.styles else next(iter(stage.styles)))
+        after_loop = loop_idx is not None and p.kind != "loop"
+        if after_loop:
+            pts[loop_idx].style = p.style if p.style in stage.styles else pts[loop_idx].style     # نمط ما بعد الحلقة
+        if p.kind == "loop":
+            pt = mk(rows[0], p.id)
+            pt.loop, pt.loop_radius_m, pt.loop_shift_m, pt.loop_style, pt.bank_deg = True, float(p.radius_m), float(p.shift_m), pt.style, 0.0
+            pts.append(pt); loop_idx = len(pts) - 1
+            continue
+        L = float(cl["s"][rows[-1]] - cl["s"][rows[0]])
+        sp = 8.0 if p.kind == "slope" else (min(30.0, max(3.0, p.radius_m * 0.35)) if p.kind == "arc" else 40.0)
+        k = max(1, int(math.ceil(L / sp))) if p.kind != "straight" else 1
+        if p.kind == "gap":
+            k = 1
+        picks = [rows[int(round(j * (len(rows) - 1) / k))] for j in range(k)]
+        if after_loop:                                   # أول عيّنة هي مخرج الحلقة نفسه (يولّده المحرّك)
+            picks = picks[1:]
+            loop_idx = None
+        for j, kk in enumerate(picks):
+            pt = mk(kk, p.id if j == 0 else f"{p.id}_{j}")
+            if p.kind == "gap" and j == 0:
+                pt.gap_after = True
+            pts.append(pt)
+    last_piece = stage.pieces[-1]
+    if last_piece.kind != "loop":
+        k = len(cl["pos"]) - 1
+        f, u, pos = cl["f"][k], cl["u"][k], cl["pos"][k]
+        pts.append(Point(id="end", x=float(pos[0]), y=float(pos[1]), z=float(pos[2]), width_m=float(max(1.0, cl["width"][k])), style=last_piece.style if last_piece.style in stage.styles else next(iter(stage.styles))))
+    d = stage.model_dump()
+    d.update(mode="spline", points=[q.model_dump() for q in pts], markers=[], closed=False)
+    return Stage(**d)

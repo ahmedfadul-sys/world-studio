@@ -27,6 +27,23 @@ def total_length(stage: Stage) -> float:
     return sum(piece_length(p) for p in stage.pieces)
 
 
+def _loop_rows(P0: np.ndarray, f: np.ndarray, u: np.ndarray, r: np.ndarray, R: float, shift: float, w0: float, w1: float, pi: int, n: int):
+    """حلقة رأسية كاملة تبدأ عند P0 بإطار (f,u,r): حلزون جانبي بإزاحة shift؛ مماس الدخول والخروج = f (بلا كسر). يعيد (صفوف، نقطة الخروج)."""
+    alpha = math.atan2(shift / (2 * math.pi), R)
+    f0, r0 = _rot(f, u, alpha), _rot(r, u, alpha)
+    rows = []
+    for i in range(n + 1):
+        th = 2 * math.pi * i / n
+        pt = P0 + R * math.sin(th) * f0 + R * (1 - math.cos(th)) * u + (th / (2 * math.pi)) * shift * r0
+        T = R * math.cos(th) * f0 + R * math.sin(th) * u + (shift / (2 * math.pi)) * r0
+        T /= np.linalg.norm(T)
+        up = -math.sin(th) * f0 + math.cos(th) * u
+        up = up - T * float(np.dot(up, T))
+        up /= np.linalg.norm(up)
+        rows.append((pt, T, up, np.cross(T, up), w0 + (w1 - w0) * i / n, pi, i / n, 0.0, True))
+    return rows, P0 + shift * r0
+
+
 def _cr_segment(P0, P1, P2, P3, m: int) -> np.ndarray:
     """Catmull-Rom مركزي (alpha=0.5) بين P1 وP2: m عيّنة t∈[0,1) (بدون النهاية)."""
     def tj(ti, a, b):
@@ -41,62 +58,104 @@ def _cr_segment(P0, P1, P2, P3, m: int) -> np.ndarray:
     return (t2 - t) / (t2 - t1) * B1 + (t - t1) / (t2 - t1) * B2
 
 
+def _frames(f: np.ndarray, bank_deg: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    r = np.cross(f, np.array([0.0, 1.0, 0.0]))
+    bad = np.linalg.norm(r, axis=1) < 1e-6
+    r[bad] = np.array([0.0, 0.0, 1.0])
+    r /= np.linalg.norm(r, axis=1, keepdims=True)
+    u0 = np.cross(r, f)
+    b = np.radians(bank_deg)
+    cb, sb = np.cos(b)[:, None], np.sin(b)[:, None]
+    return u0 * cb - r * sb, r * cb + u0 * sb
+
+
+def _chain_rows(nodes: list[dict], phantom: np.ndarray | None, closed: bool, step: float) -> dict:
+    """سلسلة نقاط متصلة بمنحنى Catmull-Rom مركزي. كل عقدة: pos, w, bank, seg (فهرس القطعة الخارجة منها), gap."""
+    n = len(nodes)
+    P = np.array([x["pos"] for x in nodes], float)
+    nseg = n if closed else n - 1
+    dpos, dseg, dt = [], [], []
+    for i in range(nseg):
+        a, b = P[i], P[(i + 1) % n]
+        p0 = P[(i - 1) % n] if (closed or i > 0) else (phantom if phantom is not None else 2 * a - b)
+        p3 = P[(i + 2) % n] if (closed or i + 2 < n) else 2 * b - a
+        m = max(4, int(math.ceil(float(np.linalg.norm(b - a)) * 1.15 / step)))
+        dpos.append(_cr_segment(p0, a, b, p3, m)); dseg.append(np.full(m, i)); dt.append(np.linspace(0, 1, m, endpoint=False))
+    dense = np.concatenate(dpos + [P[nseg % n][None, :]])
+    seg_i = np.concatenate(dseg + [np.array([nseg - 1])]); t_i = np.concatenate(dt + [np.array([1.0])])
+    N = len(dense)
+    if closed:
+        tan = np.roll(dense, -1, axis=0) - np.roll(dense, 1, axis=0)
+        tan[0] = tan[-1] = dense[1] - dense[-2]
+    else:
+        tan = np.gradient(dense, axis=0)
+    tan /= np.maximum(1e-9, np.linalg.norm(tan, axis=1, keepdims=True))
+    idx, sg, tt = [], [], []
+    for i in range(nseg):                                  # كل مقطع يبدأ بنقطته وينتهي بنقطة التالي (عيّنة المفصل مكرّرة)
+        sel = np.flatnonzero((seg_i == i) & (t_i < 1.0))
+        idx += list(sel) + [int(sel[-1]) + 1]; sg += [i] * (len(sel) + 1); tt += list(t_i[sel]) + [1.0]
+    idx = np.minimum(np.array(idx), N - 1); sg = np.array(sg); tt = np.array(tt)
+    w = np.array([x["w"] for x in nodes]); bk = np.array([x["bank"] for x in nodes]); sm = _smooth(tt); nx = (sg + 1) % n
+    pos, f = dense[idx], tan[idx]
+    u, r = _frames(f, bk[sg] * (1 - sm) + bk[nx] * sm)
+    return {"pos": pos, "f": f, "u": u, "r": r, "width": w[sg] * (1 - sm) + w[nx] * sm,
+            "piece": np.array([nodes[i]["seg"] for i in sg], int), "t": tt, "solid": ~np.array([nodes[i]["gap"] for i in sg])}
+
+
 def centerline_spline(stage: Stage, step: float | None = None) -> dict:
-    """مسار مرسوم: منحنى Catmull-Rom ناعم يمر بنقاط (x,y,z). الإطار: الأمام = المماس، اليمين = f × (0,1,0)، ثم الميلان الجانبي."""
+    """مسار مرسوم: منحنى Catmull-Rom ناعم يمر بنقاط (x,y,z)، مع حلقات رأسية اختيارية عند نقاط محددة، وفجوات وعرض/ميلان لكل نقطة."""
     pts = stage.points
     n = len(pts)
     empty = {"pos": np.zeros((0, 3)), "f": np.zeros((0, 3)), "u": np.zeros((0, 3)), "r": np.zeros((0, 3)), "width": np.zeros(0), "piece": np.zeros(0, int), "t": np.zeros(0), "s": np.zeros(0), "solid": np.zeros(0, bool), "step": 1.0}
     if n < 2:
         return empty
     P = np.array([[p.x, p.y, p.z] for p in pts], float)
-    closed = stage.closed and n >= 3
+    loops = stage.loop_points()
+    closed = stage.closed and n >= 3 and not loops
     nseg = n if closed else n - 1
     chord = sum(float(np.linalg.norm(P[(i + 1) % n] - P[i])) for i in range(nseg))
     step = step or float(min(2.0, max(0.4, chord * 1.1 / 4000)))
-    rows_pos, rows_seg, rows_t = [], [], []
-    for i in range(nseg):
-        a, b = P[i], P[(i + 1) % n]
-        p0 = P[(i - 1) % n] if (closed or i > 0) else 2 * a - b
-        p3 = P[(i + 2) % n] if (closed or i + 2 < n) else 2 * b - a
-        m = max(4, int(math.ceil(float(np.linalg.norm(b - a)) * 1.15 / step)))
-        seg = _cr_segment(p0, a, b, p3, m)
-        rows_pos.append(seg); rows_seg.append(np.full(m, i)); rows_t.append(np.linspace(0, 1, m, endpoint=False))
-    dense = np.concatenate(rows_pos + [P[(nseg) % n][None, :]])               # عيّنات فريدة + النقطة الأخيرة
-    seg_i = np.concatenate(rows_seg + [np.array([nseg - 1])]); t_i = np.concatenate(rows_t + [np.array([1.0])])
-    N = len(dense)
-    if closed:
-        tan = np.roll(dense, -1, axis=0) - np.roll(dense, 1, axis=0); tan[-1] = dense[1] - dense[-2]; tan[0] = dense[1] - dense[-2]
-    else:
-        tan = np.gradient(dense, axis=0)
-    tan /= np.maximum(1e-9, np.linalg.norm(tan, axis=1, keepdims=True))
-    # كرّر عيّنة المفصل: كل مقطع يبدأ بنقطته وينتهي بنقطة المقطع التالي (كما في وضع القطع)
-    out_idx, out_seg, out_t = [], [], []
-    for i in range(nseg):
-        sel = np.flatnonzero(seg_i == i)
-        sel = sel[t_i[sel] < 1.0]
-        idx = list(sel) + [int(sel[-1]) + 1]
-        out_idx += idx; out_seg += [i] * len(idx); out_t += list(t_i[sel]) + [1.0]
-    out_idx = np.array(out_idx) % N if closed else np.minimum(np.array(out_idx), N - 1)
-    out_seg, out_t = np.array(out_seg), np.array(out_t)
-    pos, f = dense[out_idx], tan[out_idx]
-    up_w = np.array([0.0, 1.0, 0.0])
-    r = np.cross(f, up_w)
-    bad = np.linalg.norm(r, axis=1) < 1e-6
-    r[bad] = np.array([0.0, 0.0, 1.0])
-    r /= np.linalg.norm(r, axis=1, keepdims=True)
-    u0 = np.cross(r, f)
-    w_pts = np.array([p.width_m for p in pts]); b_pts = np.array([p.bank_deg for p in pts])
-    sm = _smooth(out_t)
-    nxt = (out_seg + 1) % n
-    width = w_pts[out_seg] * (1 - sm) + w_pts[nxt] * sm
-    bank = np.radians(b_pts[out_seg] * (1 - sm) + b_pts[nxt] * sm)
-    cb, sb = np.cos(bank)[:, None], np.sin(bank)[:, None]
-    u = u0 * cb - r * sb
-    r2 = r * cb + u0 * sb
-    seglen = np.linalg.norm(np.diff(pos, axis=0), axis=1)
-    s = np.concatenate([[0.0], np.cumsum(seglen)])
-    gap = np.array([p.gap_after for p in pts])
-    return {"pos": pos, "f": f, "u": u, "r": r2, "width": width, "piece": out_seg.astype(int), "t": out_t, "s": s, "solid": ~gap[out_seg], "step": step}
+    base = n if stage.closed else n - 1
+    rank = {i: base + k for k, i in enumerate(loops)}
+    nodes = [{"pos": P[i], "w": pts[i].width_m, "bank": 0.0 if i in rank else pts[i].bank_deg, "seg": i, "gap": pts[i].gap_after, "loop": i in rank, "pt": i} for i in range(n)]
+    if stage.closed and not closed:                        # مغلق مع حلقات: نعامله مفتوحاً وينتهي عند النقطة الأولى
+        nodes.append({"pos": P[0], "w": pts[0].width_m, "bank": pts[0].bank_deg, "seg": n - 1, "gap": False, "loop": False, "pt": 0})
+        nodes[n - 1]["seg"] = n - 1
+    parts: list[dict] = []
+    cur: list[dict] = []
+    phantom = None
+    for k, nd in enumerate(nodes):
+        cur.append(nd)
+        if not nd["loop"]:
+            continue
+        if len(cur) >= 2:
+            ch = _chain_rows(cur, phantom, False, step); parts.append(ch)
+            f, u, r = ch["f"][-1], ch["u"][-1], ch["r"][-1]
+        else:
+            nxt = nodes[k + 1]["pos"] - nd["pos"] if k + 1 < len(nodes) else np.array([1.0, 0.0, 0.0])
+            f = nxt / max(1e-9, float(np.linalg.norm(nxt)))
+            u, r = (x[0] for x in _frames(f[None, :], np.zeros(1)))
+        p = pts[nd["pt"]]
+        shift = p.loop_shift_m if abs(p.loop_shift_m) > 1e-6 else max(2.0, p.width_m * 1.3)
+        m = max(24, int(math.ceil(2 * math.pi * p.loop_radius_m / min(step, 0.6))))
+        rws, end = _loop_rows(nd["pos"], f, u, r, p.loop_radius_m, shift, p.width_m, p.width_m, rank[nd["pt"]], m)
+        parts.append({"pos": np.array([x[0] for x in rws]), "f": np.array([x[1] for x in rws]), "u": np.array([x[2] for x in rws]), "r": np.array([x[3] for x in rws]),
+                      "width": np.array([x[4] for x in rws]), "piece": np.full(len(rws), rank[nd["pt"]], int), "t": np.array([x[6] for x in rws]), "solid": np.ones(len(rws), bool)})
+        if k + 1 >= len(nodes):
+            cur = []
+            break
+        cur = [{**nd, "pos": end, "bank": 0.0, "loop": False}]
+        nx = nodes[k + 1]["pos"]
+        phantom = end - f * max(4.0, float(np.linalg.norm(nx - end)))
+    if len(cur) >= 2:
+        parts.append(_chain_rows(cur, phantom, closed, step))
+    if not parts:
+        return empty
+    cat = {k: np.concatenate([q[k] for q in parts]) for k in ("pos", "f", "u", "r", "width", "piece", "t", "solid")}
+    seglen = np.linalg.norm(np.diff(cat["pos"], axis=0), axis=1)
+    cat["s"] = np.concatenate([[0.0], np.cumsum(seglen)])
+    cat["step"] = step
+    return cat
 
 
 def crossings(cl: dict, stage: Stage, clearance_extra: float = 3.0) -> list[dict]:
@@ -162,22 +221,9 @@ def _centerline_pieces(stage: Stage, step: float | None = None) -> dict:
         n = max(2, int(math.ceil(L / step)))
         solid = p.kind != "gap"
         if p.kind == "loop":
-            R = p.radius_m
-            n = max(n, 24)
             shift = p.shift_m if abs(p.shift_m) > 1e-6 else max(2.0, w0 * 1.3)
-            alpha = math.atan2(shift / (2 * math.pi), R)       # الحلزون الجانبي يميل المماس عند الطرفين بزاوية alpha
-            P0, u0 = pos.copy(), u.copy()
-            f0, r0 = _rot(f, u, alpha), _rot(r, u, alpha)    # نُدير الإطار ليصبح مماس الدخول والخروج = الاتجاه الأصلي بلا كسر
-            for i in range(n + 1):
-                th = 2 * math.pi * i / n
-                pt = P0 + R * math.sin(th) * f0 + R * (1 - math.cos(th)) * u0 + (th / (2 * math.pi)) * shift * r0
-                T = R * math.cos(th) * f0 + R * math.sin(th) * u0 + (shift / (2 * math.pi)) * r0
-                T /= np.linalg.norm(T)
-                up = -math.sin(th) * f0 + math.cos(th) * u0
-                up = up - T * float(np.dot(up, T))
-                up /= np.linalg.norm(up)
-                rows.append((pt, T, up, np.cross(T, up), w0 + (w1 - w0) * i / n, pi, i / n, 0.0, True))
-            pos = P0 + shift * r0
+            rws, pos = _loop_rows(pos, f, u, r, p.radius_m, shift, w0, w1, pi, max(n, 24))
+            rows += rws
         else:
             ease = p.ease if p.ease is not None else (p.kind == "slope")
             yaw_total = math.radians(p.angle_deg) if p.kind == "arc" else 0.0

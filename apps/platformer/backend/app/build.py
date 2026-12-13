@@ -87,7 +87,7 @@ def preview_payload(stage: Stage) -> dict:
     cl2 = b["cl"]
     if stage.mode == "spline" and len(cl2["pos"]) > 3:
         h = np.arctan2(cl2["f"][:, 2], cl2["f"][:, 0]); dh = np.abs((np.diff(h) + np.pi) % (2 * np.pi) - np.pi); ds = np.maximum(1e-6, np.diff(cl2["s"]))
-        ok = (ds > 1e-3) & cl2["solid"][1:] & cl2["solid"][:-1] & (np.abs(cl2["f"][1:, 1]) < 0.7)
+        ok = (ds > 1e-3) & cl2["solid"][1:] & cl2["solid"][:-1] & (np.abs(cl2["f"][1:, 1]) < 0.7) & ~np.isin(cl2["piece"][1:], [i for i, sg in enumerate(stage.segs()) if sg.kind == "loop"]) & (cl2["piece"][1:] == cl2["piece"][:-1])
         rad = np.where(ok & (dh > 1e-6), ds / np.maximum(dh, 1e-9), np.inf)
         tight = rad < cl2["width"][1:] * 0.5
         if tight.any():

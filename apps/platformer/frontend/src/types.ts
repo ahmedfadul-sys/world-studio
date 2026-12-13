@@ -17,7 +17,7 @@ export interface Piece {
   id: string; name: string; kind: PieceKind; length_m: number; radius_m: number; angle_deg: number; pitch_deg: number; shift_m: number;
   ease: boolean | null; width_m: number; width_end_m: number | null; bank_deg: number; style: string;
 }
-export interface Point { id: string; name: string; x: number; z: number; y: number; width_m: number; bank_deg: number; style: string; gap_after: boolean }
+export interface Point { id: string; name: string; x: number; z: number; y: number; width_m: number; bank_deg: number; style: string; gap_after: boolean; loop: boolean; loop_radius_m: number; loop_shift_m: number; loop_style: string }
 export type MarkerKind = "start" | "goal" | "checkpoint" | "spring" | "ring" | "enemy" | "hazard" | "item";
 export const MARKER_LABEL: Record<MarkerKind, string> = { start: "بداية", goal: "نهاية", checkpoint: "نقطة حفظ", spring: "نابض", ring: "حلقات/عملات", enemy: "عدو", hazard: "خطر", item: "عنصر" };
 export const MARKER_COLOR: Record<MarkerKind, number> = { start: 0x2ecc71, goal: 0xe74c3c, checkpoint: 0x3498db, spring: 0xf1c40f, ring: 0xffd54a, enemy: 0xc0392b, hazard: 0xe67e22, item: 0x9b59b6 };

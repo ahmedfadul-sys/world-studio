@@ -88,6 +88,8 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
       const [sx, sy] = W2S(p.x, p.z), on = p.id === sel, last = n === pts.length - 1;
       g.beginPath(); g.arc(sx, sy, on ? 9 : 7, 0, 7); g.fillStyle = on ? "#ffe066" : n === 0 ? "#2ecc71" : last ? "#e74c3c" : "#ffffff"; g.fill(); g.lineWidth = 2; g.strokeStyle = "#111"; g.stroke();
       g.fillStyle = "#111"; g.font = "bold 9px sans-serif"; g.textAlign = "center"; g.fillText(String(n + 1), sx, sy + 3); g.textAlign = "left";
+      if (p.loop) { g.strokeStyle = "#ffb347"; g.lineWidth = 3; g.beginPath(); g.arc(sx, sy, 16, 0, 7); g.stroke(); g.fillStyle = "#ffb347"; g.font = "11px sans-serif"; g.fillText("حلقة", sx + 18, sy - 12); }
+      if (p.gap_after && n < pts.length - 1) { const [nx, ny] = W2S(pts[n + 1].x, pts[n + 1].z); g.fillStyle = css("--mute"); g.font = "11px sans-serif"; g.fillText("فجوة", (sx + nx) / 2 + 4, (sy + ny) / 2 - 4); }
     });
     if (!pts.length) { g.fillStyle = css("--text"); g.font = "15px sans-serif"; g.textAlign = "center"; g.fillText("انقر لوضع نقاط المسار بالترتيب من البداية إلى النهاية", size.w / 2, size.h / 2); g.textAlign = "left"; }
   }, [stage, preview, sel, view, size, W2S, S2W]);
@@ -96,7 +98,8 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
   const ePos = useCallback(() => {
     const sm = preview?.samples, pts = stage.points; if (!sm || sm.pos.length < 2 || pts.length < 2) return null;
     const L = sm.s[sm.s.length - 1] || 1; const px: number[] = [];
-    pts.forEach((_, i) => { const k = sm.piece.indexOf(i); px.push(k >= 0 ? sm.s[k] : L); });
+    const base = stage.closed ? pts.length : pts.length - 1; let lk = 0;
+    pts.forEach((p, i) => { const k = p.loop && !(stage.closed && i === 0) ? sm.piece.indexOf(base + lk++) : sm.piece.indexOf(i); px.push(k >= 0 ? sm.s[k] : L); });
     let y0 = Infinity, y1 = -Infinity; for (const p of pts) { y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); } for (const p of sm.pos) { y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
     y0 -= 2; y1 += 2; if (y1 - y0 < 10) y1 = y0 + 10;
     const pad = 14, X = (s: number) => pad + (s / L) * (size.w - 2 * pad), Y = (y: number) => size.eh - pad - ((y - y0) / (y1 - y0)) * (size.eh - 2 * pad);

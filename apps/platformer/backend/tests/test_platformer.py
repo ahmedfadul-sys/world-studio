@@ -192,3 +192,51 @@ def test_spline_export_and_api():
     meta = json.loads(z.read("World_Game/platformer/DrawnDemo/stage.json"))
     assert meta["path"]["length_m"] > 800 and len(meta["markers"]) == 2
     assert c.post("/api/export", json=dict(st, points=[])).status_code == 422
+
+
+def test_loop_on_drawn_path():
+    st = _spline((0, 0, 0), (60, 0, 0), (140, 0, 20), (200, 0, 20))
+    st.points[1].loop = True; st.points[1].loop_radius_m = 10
+    cl = geometry.centerline(st)
+    assert cl["pos"][:, 1].max() == pytest.approx(20.0 + 0, abs=0.5) or cl["pos"][:, 1].max() > 19      # قمة الحلقة 2R فوق ارتفاع النقطة (0 → 20)
+    k = int(np.argmax(cl["pos"][:, 1] * (cl["piece"] == 3)))
+    assert cl["piece"][k] == 3 and cl["u"][k][1] < -0.9                  # أعلى الحلقة: السطح مقلوب
+    segs = st.segs()
+    assert segs[3].kind == "loop" and segs[3].radius_m == 10
+    # الاتصال: لا قفزات كبيرة بين العيّنات المتتالية، ومماس الدخول والخروج متقارب
+    assert np.linalg.norm(np.diff(cl["pos"], axis=0), axis=1).max() < 3.0
+    loop_rows = np.flatnonzero(cl["piece"] == 3)
+    assert np.dot(cl["f"][loop_rows[0]], cl["f"][loop_rows[0] - 1]) > 0.98 and np.dot(cl["f"][loop_rows[-1]], cl["f"][loop_rows[-1] + 1]) > 0.9
+    b = build.build(st)
+    assert any(k.endswith(":top") for k in b["track"]) and b["stats"]["track_tris"] > 500
+
+
+def test_loop_at_first_and_last_points_and_loop_style():
+    st = _spline((0, 0, 0), (50, 0, 0), (100, 0, 0))
+    st.points[0].loop = True; st.points[2].loop = True; st.points[2].loop_style = "main"
+    cl = geometry.centerline(st)
+    assert len(cl["pos"]) > 100 and np.isfinite(cl["pos"]).all()
+    assert set(cl["piece"].tolist()) >= {0, 2, 3}
+    assert build.build(st)["stats"]["track_tris"] > 500
+
+
+def test_convert_pieces_to_points_keeps_shape():
+    from app import presets as pr
+    src = pr.sample_stage()
+    pts = pr.pieces_to_points(src)
+    assert pts.mode == "spline" and any(p.loop for p in pts.points) and any(p.gap_after for p in pts.points)
+    a, b = geometry.centerline(src), geometry.centerline(pts)
+    assert abs(a["s"][-1] - b["s"][-1]) / a["s"][-1] < 0.06                     # الطول الكلي متقارب
+    assert np.linalg.norm(a["pos"][-1] - b["pos"][-1]) < 12                     # نقطة النهاية تقريباً نفسها
+    assert abs(a["pos"][:, 1].max() - b["pos"][:, 1].max()) < 3                 # ارتفاع الحلقة نفسه تقريباً
+    assert build.build(pts)["stats"]["track_tris"] > 5000
+    c = TestClient(app)
+    assert c.post("/api/to_points", json=src.model_dump()).status_code == 200
+    assert c.post("/api/to_points", json=Stage().model_dump()).status_code == 422
+
+
+def test_closed_with_loop_exports():
+    st = _spline((0, 0, 0), (80, 0, 0), (80, 0, 80), (0, 0, 80), closed=True)
+    st.points[1].loop = True
+    z = zipfile.ZipFile(io.BytesIO(export.export_zip(st)))
+    assert json.loads(z.read("World_Game/platformer/Stage1/stage.json"))["path"]["length_m"] > 280

@@ -11,6 +11,7 @@ async function post(url: string, body: unknown, signal?: AbortSignal) {
 }
 export const fetchSample = async (): Promise<Stage> => (await fetch("/api/sample")).json();
 export const fetchSampleSpline = async (): Promise<Stage> => (await fetch("/api/sample_spline")).json();
+export const toPoints = async (stage: Stage): Promise<Stage> => (await post("/api/to_points", stage)).json();
 export const autoBridges = async (stage: Stage): Promise<Stage> => (await post("/api/autobridges", stage)).json();
 export const fetchThemes = async (): Promise<{ id: string; label: string }[]> => (await fetch("/api/themes")).json();
 export const applyTheme = async (theme: string, stage: Stage): Promise<Stage> => (await post(`/api/theme/${theme}`, stage)).json();

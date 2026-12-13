@@ -32,6 +32,13 @@ def sample_spline():
     return presets.sample_spline().model_dump()
 
 
+@app.post("/api/to_points")
+def to_points(stage: Stage):
+    if stage.mode != "pieces" or not stage.pieces:
+        raise HTTPException(422, "لا توجد قطع لتحويلها")
+    return presets.pieces_to_points(stage).model_dump()
+
+
 @app.post("/api/autobridges")
 def autobridges(stage: Stage):
     return presets.autobridges(stage).model_dump()

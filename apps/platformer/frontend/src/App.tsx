@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { applyTheme, autoBridges, download, exportZip, fetchPreview, fetchSample, fetchSampleSpline, fetchThemes, textureUrl } from "./api";
+import { applyTheme, autoBridges, toPoints, download, exportZip, fetchPreview, fetchSample, fetchSampleSpline, fetchThemes, textureUrl } from "./api";
 import PlanEditor from "./PlanEditor";
 import PlanView from "./PlanView";
 import Viewport3D, { type Mode, type ViewApi } from "./Viewport3D";
@@ -113,7 +113,7 @@ export default function App() {
   const begin = () => { hist.current.push(key); if (hist.current.length > 80) hist.current.shift(); };
   const addPoint = (x: number, z: number, y: number, after: number | null) => edit((s) => {
     const base = s.points[after ?? s.points.length - 1];
-    const np: Point = { id: uid("pt", s.points.map((p) => p.id)), name: "", x, z, y, width_m: base?.width_m ?? 10, bank_deg: 0, style: base?.style ?? "main", gap_after: false };
+    const np: Point = { id: uid("pt", s.points.map((p) => p.id)), name: "", x, z, y, width_m: base?.width_m ?? 10, bank_deg: 0, style: base?.style ?? "main", gap_after: false, loop: false, loop_radius_m: 12, loop_shift_m: 0, loop_style: "" };
     s.points.splice(after === null ? s.points.length : after + 1, 0, np); setSelPt(np.id);
   });
   delRef.current = () => { if (stage.mode === "spline" && selPt) delPt(); };
@@ -156,7 +156,7 @@ export default function App() {
               <Field label="مسار مغلق (حلبة)"><input type="checkbox" checked={stage.closed} onChange={(e) => edit((s) => { s.closed = e.target.checked; })} /></Field>
               <Field label="محاذاة النقاط للشبكة (5 م)"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} /></Field>
               <ol className="plist">
-                {stage.points.map((p, i) => <li key={p.id} className={p.id === selPt ? "on" : ""} onClick={() => setSelPt(p.id)}><span className="ic">{i + 1}</span><b>{p.name || `نقطة ${i + 1}`}</b><em>ارتفاع {p.y.toFixed(1)} م{p.gap_after ? " · فجوة" : ""}</em><span className="w">{p.width_m}م</span></li>)}
+                {stage.points.map((p, i) => <li key={p.id} className={p.id === selPt ? "on" : ""} onClick={() => setSelPt(p.id)}><span className="ic">{i + 1}</span><b>{p.name || `نقطة ${i + 1}`}</b><em>ارتفاع {p.y.toFixed(1)} م{p.gap_after ? " · فجوة" : ""}{p.loop ? " · حلقة" : ""}</em><span className="w">{p.width_m}م</span></li>)}
                 {stage.points.length === 0 && <li className="empty">لا نقاط بعد. انقر على اللوحة.</li>}
               </ol>
               {pt && <div className="editor">
@@ -169,10 +169,18 @@ export default function App() {
                 <Field label="ميلان جانبي (°)"><Num value={pt.bank_deg} min={-60} max={60} step={1} onChange={(v) => updPt({ bank_deg: v })} /></Field>
                 <Field label="نمط المقطع التالي"><Sel value={pt.style} onChange={(v) => updPt({ style: v })} options={styleNames.map((n) => [n, n] as [string, string])} /></Field>
                 <Field label="فجوة بعد هذه النقطة"><input type="checkbox" checked={pt.gap_after} onChange={(e) => updPt({ gap_after: e.target.checked })} /></Field>
+                <Field label="حلقة رأسية عند هذه النقطة"><input type="checkbox" checked={pt.loop} onChange={(e) => updPt({ loop: e.target.checked, loop_style: e.target.checked && !pt.loop_style && stage.styles.loop ? "loop" : pt.loop_style })} /></Field>
+                {pt.loop && <>
+                  <Field label="نصف قطر الحلقة (م)"><Num value={pt.loop_radius_m} min={3} max={200} step={1} onChange={(v) => updPt({ loop_radius_m: v })} /></Field>
+                  <Field label="إزاحة جانبية (م، 0 = تلقائي)"><Num value={pt.loop_shift_m} min={-200} max={200} step={0.5} onChange={(v) => updPt({ loop_shift_m: v })} /></Field>
+                  <Field label="نمط الحلقة"><Sel value={pt.loop_style || pt.style} onChange={(v) => updPt({ loop_style: v })} options={styleNames.map((n) => [n, n] as [string, string])} /></Field>
+                  <p className="hint">يدخل المسار الحلقة باتجاهه عند هذه النقطة ويخرج منها بنفس الاتجاه مزاحاً جانبياً، ويكمل بعدها نحو النقطة التالية. اجعل النقطة التالية بعيدة أمامها بنحو ضعف نصف القطر على الأقل.</p>
+                </>}
                 <div className="row"><button onClick={() => edit((s) => { for (const p of s.points) p.width_m = pt.width_m; })}>نفس العرض للكل</button><button onClick={() => edit((s) => { for (const p of s.points) p.style = pt.style; })}>نفس النمط للكل</button></div>
               </div>}
             </> : <>
             <h2>قطع المسار (من البداية إلى النهاية)</h2>
+            <div className="adds"><button disabled={!stage.pieces.length} onClick={async () => { try { begin(); setStageRaw(await toPoints(stage)); setSel(null); setSelPt(null); setLayout("split"); flash("حُوِّل المسار إلى نقاط قابلة للسحب (العلامات مُسحت)"); } catch (e: any) { setErr(String(e.message ?? e)); } }}>تحويل إلى نقاط قابلة للرسم ←</button></div>
             <div className="adds">
               <button onClick={() => addPiece("straight")}>▬ مستقيم</button>
               <button onClick={() => addPiece("arc", { angle_deg: 90 })}>◜ قوس يسار</button>
