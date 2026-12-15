@@ -60,6 +60,9 @@ popd
 pushd "%ROOT%\apps\terrain\frontend" && call npm ci --no-audit --no-fund >> "%LOG%" 2>&1 && call npm run build >> "%LOG%" 2>&1
 if errorlevel 1 ( popd & echo [X] terrain interface failed, see installing.log & goto :fail )
 popd
+pushd "%ROOT%\apps\platformer\frontend" && call npm ci --no-audit --no-fund >> "%LOG%" 2>&1 && call npm run build >> "%LOG%" 2>&1
+if errorlevel 1 ( popd & echo [X] platformer interface failed, see installing.log & goto :fail )
+popd
 
 rem ---- 4) launcher for this computer (a Desktop shortcut; no .exe, antivirus programs break those) -------
 echo [4/5] Creating the Desktop shortcut

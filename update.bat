@@ -17,6 +17,9 @@ popd
 pushd apps\terrain\frontend && call npm install --no-audit --no-fund && call npm run build
 if errorlevel 1 ( popd & echo [X] terrain interface failed & goto :fail )
 popd
+pushd apps\platformer\frontend && call npm install --no-audit --no-fund && call npm run build
+if errorlevel 1 ( popd & echo [X] platformer interface failed & goto :fail )
+popd
 echo.
 echo Updated to version:
 type VERSION

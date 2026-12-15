@@ -1,0 +1,12 @@
+{
+  "id": "platformer",
+  "title": {"en": "3D Platformer", "ar": "منصات ثلاثية"},
+  "icon": "🌀",
+  "env": "app",
+  "needs": [],
+  "cwd": "backend",
+  "command": ["{python}", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "{port}", "--workers", "1"],
+  "env_vars": {"PLATFORMER_DATA_DIR": "{data}"},
+  "health": "/api/health",
+  "preferred_port": 8103
+}
