@@ -3,15 +3,16 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
-import { hdriFetch, hdriFileUrl, previewGlb, scatterPreview, type HdriRecord } from "./api";
+import { hdriFetch, hdriFileUrl, moodResolve, previewGlb, scatterPreview, type HdriRecord } from "./api";
 import { ScatterView } from "./scatterView";
 import { WindFx } from "./windFx";
 import { WaterFx } from "./water";
+import { SkyFx } from "./atmos";
 import type { Project } from "./types";
 
 interface Scene3D {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; env: THREE.Texture | null; bg: THREE.Texture | null;
-  world: THREE.Group | null; markers: THREE.Group; terrain: THREE.Mesh | null; center: THREE.Vector3; span: number; scatter: ScatterView | null; fx: WindFx; water: WaterFx;
+  world: THREE.Group | null; markers: THREE.Group; terrain: THREE.Mesh | null; center: THREE.Vector3; span: number; scatter: ScatterView | null; fx: WindFx; water: WaterFx; sky: SkyFx;
 }
 
 function disposeTree(o: THREE.Object3D) {
@@ -31,7 +32,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
   const host = useRef<HTMLDivElement>(null);
   const S = useRef<Scene3D | null>(null);
   const loaded = useRef<Project | null>(null);
-  const keyOf = (p: Project) => JSON.stringify({ ...p, wind: null, water: null, lighting: p.lighting.quality });        // الرياح والإضاءة تُطبَّق حيّاً دون إعادة بناء المعاينة
+  const keyOf = (p: Project) => JSON.stringify({ ...p, wind: null, water: null, lighting: p.lighting.quality, mood: null });        // الرياح والإضاءة تُطبَّق حيّاً دون إعادة بناء المعاينة
   const abort = useRef<AbortController | null>(null);
   const [res, setRes] = useState(257);
   const [tex, setTex] = useState(1024);
@@ -79,7 +80,8 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     scene.add(sun, sun.target);
     const markers = new THREE.Group(); scene.add(markers);
     const fx = new WindFx(); scene.add(fx.group); fx.setWind(windRef.current);
-    S.current = { renderer, scene, camera, controls, sun, hemi, env: null, bg: null, world: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000, scatter: null, fx, water: new WaterFx() };
+    S.current = { renderer, scene, camera, controls, sun, hemi, env: null, bg: null, world: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000, scatter: null, fx, water: new WaterFx(), sky: new SkyFx() };
+    scene.add(S.current.sky.dome);
     try { if (localStorage.getItem("tf_debug")) (window as unknown as { __tf3d: unknown }).__tf3d = S.current; } catch { /* بلا تخزين */ }
     const fit = () => {
       const w = el0.clientWidth || 800, h = el0.clientHeight || 500;
@@ -87,7 +89,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     };
     fit();
     const ro = new ResizeObserver(fit); ro.observe(el0);
-    renderer.setAnimationLoop((t) => { controls.update(); const st = S.current; if (st) { st.scatter?.setTime(t / 1000); st.scatter?.tick(camera, t); st.fx.tick(t, controls.target, st.span); st.water.tick(t / 1000); } renderer.render(scene, camera); });
+    renderer.setAnimationLoop((t) => { controls.update(); const st = S.current; if (st) { st.scatter?.setTime(t / 1000); st.scatter?.tick(camera, t); st.fx.tick(t, controls.target, st.span); st.water.tick(t / 1000); st.sky.tick(t / 1000, camera); } renderer.render(scene, camera); });
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);
     return () => {
@@ -95,7 +97,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
       renderer.setAnimationLoop(null); controls.dispose(); S.current?.env?.dispose(); S.current?.bg?.dispose();
       if (S.current?.world) disposeTree(S.current.world);
       if (S.current?.scatter) { S.current.scatter.dispose(); }
-      S.current?.fx.dispose();
+      S.current?.fx.dispose(); S.current?.sky.dispose();
       disposeTree(markers); renderer.dispose(); renderer.domElement.remove(); S.current = null;
     };
   }, []); // eslint-disable-line
@@ -189,13 +191,14 @@ export default function World3D({ project, onClose }: { project: Project; onClos
   useEffect(() => { placeSun(); }, [placeSun, status]);
 
   // ── الإضاءة: سماء HDRI + Tonemap + جودة (نفس إعدادات التصدير إلى Godot) ──
-  const L = project.lighting;
+  const L = project.lighting, mood = project.mood;
   const [sky, setSky] = useState<HdriRecord | null>(null);
   const lightKey = `${L.hdri}|${L.quality}`;
   useEffect(() => {          // تحميل السماء (1K للمعاينة دائماً: خفيفة على الذاكرة)
     const s = S.current; if (!s) return;
     let ok = true;
     const drop = () => { s.env?.dispose(); s.bg?.dispose(); s.env = null; s.bg = null; s.scene.environment = null; s.scene.background = new THREE.Color(0x9ec7ee); };
+    if (mood.enabled) { drop(); setSky(null); return; }            // الأجواء الإجرائية تحلّ محل HDRI
     if (!L.hdri) { drop(); setSky(null); s.hemi.intensity = 0.5; return; }
     (async () => {
       try {
@@ -210,16 +213,39 @@ export default function World3D({ project, onClose }: { project: Project; onClos
       } catch { if (ok) { drop(); setSky(null); } }
     })();
     return () => { ok = false; };
-  }, [L.hdri]); // eslint-disable-line
+  }, [L.hdri, mood.enabled]); // eslint-disable-line
   useEffect(() => {          // تعريض، قوة السماء والدوران (يطابق Godot: sky_rotation = θ)
     const s = S.current; if (!s) return;
     s.renderer.toneMappingExposure = 2 ** L.exposure;
+    if (mood.enabled) return;            // الأجواء تضبط الشمس والبيئة بنفسها (التأثير التالي)
     s.scene.environmentIntensity = L.ambient_energy; s.scene.backgroundIntensity = L.sky_energy;
     const rot = (L.hdri_rotation_deg * Math.PI) / 180 - Math.PI / 2;      // مُتحقَّق: اختلاف تخطيط equirect بين three.js وGodot ربع دورة؛ دوران +θ ينقل الشمس من سمت a إلى a-θ
     s.scene.environmentRotation.set(0, rot, 0); s.scene.backgroundRotation.set(0, rot, 0);
     s.sun.intensity = L.sun_energy * (sky && L.hdri && !sky.has_sun ? 0.8 : 2.2);
     if (sky && L.hdri && L.sun_from_hdri) { setAz((sky.sun_azimuth - L.hdri_rotation_deg + 360) % 360); setEl(Math.max(5, sky.sun_elevation)); }
-  }, [L.exposure, L.sky_energy, L.ambient_energy, L.sun_energy, L.hdri_rotation_deg, L.sun_from_hdri, L.hdri, sky]); // eslint-disable-line
+  }, [L.exposure, L.sky_energy, L.ambient_energy, L.sun_energy, L.hdri_rotation_deg, L.sun_from_hdri, L.hdri, sky, mood.enabled]); // eslint-disable-line
+
+  // ── الأجواء الإجرائية: سماء وغيوم وضباب وشمس من وقت اليوم (القيم من الخلفية، نفسها المصدَّرة إلى Godot) ──
+  const moodKey = JSON.stringify([project.mood, project.wind.enabled, project.wind.direction_deg, project.wind.strength]);
+  useEffect(() => {
+    const s = S.current; if (!s) return;
+    if (!mood.enabled) { s.sky.dome.visible = false; s.scene.fog = null; s.hemi.color.set(0xdbeaff); s.hemi.groundColor.set(0x5a5040); s.sun.color.set(0xfff2dd); return; }
+    const ac = new AbortController();
+    const h = setTimeout(() => {
+      moodResolve(project.mood, project.wind, ac.signal).then((r) => {
+        if (S.current !== s) return;
+        s.sky.set(r); s.sky.dome.visible = true; s.scene.background = new THREE.Color(r.horizon); s.scene.environment = null;
+        s.env?.dispose(); s.bg?.dispose(); s.env = null; s.bg = null;
+        s.hemi.color.set(r.ambient_color); s.hemi.groundColor.set(r.ambient_color).multiplyScalar(0.55); s.hemi.intensity = 1.6 * r.ambient_energy;
+        s.sun.color.set(r.light_color); s.sun.intensity = 2.2 * L.sun_energy * r.light_energy;
+        s.renderer.toneMappingExposure = 2 ** (L.exposure + r.exposure_ev);
+        const dens = Math.max(0.00001, Math.min(0.004, (0.3 / Math.max(s.span, 800)) * r.fog_mult));      // نفس معادلة moods.fog_density
+        s.scene.fog = new THREE.FogExp2(r.fog_color, dens * 0.85);
+        setAz(r.light_azimuth); setEl(Math.max(2.5, r.light_elevation));
+      }).catch(() => undefined);
+    }, 120);
+    return () => { clearTimeout(h); ac.abort(); };
+  }, [moodKey, L.sun_energy, L.exposure, status]); // eslint-disable-line
   useEffect(() => {          // الجودة: الظلال ودقة الشاشة
     const s = S.current; if (!s) return;
     const shadows = L.quality !== "low";
@@ -260,7 +286,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
         <label>الخامة <select value={tex} onChange={(e) => setTex(Number(e.target.value))}>{[512, 1024, 2048].map((v) => <option key={v} value={v}>{v}</option>)}</select></label>
         <label>تضخيم الارتفاع ×{exag.toFixed(1)} <input type="range" min={1} max={6} step={0.1} value={exag} onChange={(e) => setExag(Number(e.target.value))} /></label>
         <label>اتجاه الشمس <input type="range" min={0} max={360} value={az} onChange={(e) => setAz(Number(e.target.value))} /></label>
-        <label>ارتفاعها <input type="range" min={5} max={85} value={el} onChange={(e) => setEl(Number(e.target.value))} /></label>
+        <label>ارتفاعها <input type="range" min={2} max={85} value={el} onChange={(e) => setEl(Number(e.target.value))} /></label>
         <label><input type="checkbox" checked={sea} onChange={(e) => setSea(e.target.checked)} /> الماء (بحر وبحيرات وأنهار)</label>
         <label><input type="checkbox" checked={plants} onChange={(e) => setPlants(e.target.checked)} /> النباتات والصخور</label>
         <label>مدى الرسم ×{reach.toFixed(1)} <input type="range" min={0.3} max={2} step={0.1} value={reach} onChange={(e) => setReach(Number(e.target.value))} /></label>

@@ -452,6 +452,23 @@ class Wind(BaseModel):
     dust_amount: int = Field(150, ge=0, le=400)
 
 
+class Mood(BaseModel):
+    """الأجواء: سماء إجرائية (تدرّج، نجوم، غيوم تتبع الرياح) + ضباب + وقت اليوم + لون موحّد اختياري. إذا فُعّلت تحلّ محل سماء HDRI.
+    النمط الجاهز (preset) يملأ بقية الحقول من الواجهة ثم تُعدَّل يدوياً؛ الحسابات كلها في moods.resolve."""
+    enabled: bool = False
+    preset: str = Field("realistic", pattern=r"^[a-z_]{1,24}$")
+    time_h: float = Field(14.0, ge=0, le=24)                  # 6 شروق، 12 ظهر، 18 غروب، 0 منتصف الليل
+    cloud_cover: float = Field(0.35, ge=0, le=1)
+    cloud_speed: float = Field(1.0, ge=0, le=5)               # مضاعف انجراف الغيوم (يتبع اتجاه الرياح وقوتها)
+    cloud_dark: float = Field(0.0, ge=0, le=1)                # 0 بيضاء، 1 عاصفة سوداء
+    fog_mult: float = Field(1.0, ge=0, le=8)
+    haze: float = Field(0.3, ge=0, le=1)                      # غبش الأفق وهالة الشمس
+    stars: float = Field(1.0, ge=0, le=1)
+    light_mult: float = Field(1.0, ge=0, le=2)
+    tint: str = Field("#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
+    tint_strength: float = Field(0.0, ge=0, le=1)             # يميل بالسماء والضباب والضوء والغيوم إلى اللون
+
+
 class ExportSettings(BaseModel):
     resolution: Literal[513, 1025, 2049, 4097] = 1025        # صورة واحدة: الضلع الأطول
     mask_px: Literal[513, 1025, 2049] = 1025                  # دقة أقنعة الغطاء النباتي
@@ -500,6 +517,7 @@ class Project(BaseModel):
     atmosphere: Atmosphere = Atmosphere()                     # اختياري في الملفات القديمة (تُملأ بالقيم الافتراضية)
     wind: Wind = Wind()                                       # رياح وغبار وأوراق
     lighting: Lighting = Lighting()                           # إضاءة HDRI وجودة التصدير إلى Godot
+    mood: Mood = Mood()                                       # أجواء: سماء إجرائية وغيوم وضباب ووقت اليوم (اختياري)
     levels: List[Level] = []                                  # اختياري في الملفات القديمة: تقسيم العالم إلى مراحل
     export: ExportSettings = ExportSettings()
 

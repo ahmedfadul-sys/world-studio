@@ -340,6 +340,29 @@ def hdri_file(aid: str, res: str):
     return FileResponse(f, media_type="application/octet-stream")
 
 
+# ───────────── الأجواء (سماء إجرائية) ─────────────
+@app.get("/api/mood/presets")
+def mood_presets():
+    from . import moods
+    return {"presets": moods.PRESETS}
+
+
+@app.get("/api/mood/sky-glsl")
+def mood_sky_glsl():
+    from . import moods
+    return moods.sky_glsl()
+
+
+@app.post("/api/mood/resolve")
+def mood_resolve(req: dict):
+    from . import moods
+    from .schemas import Mood, Wind
+    try:
+        return moods.resolve(Mood(**(req.get("mood") or {})), Wind(**(req.get("wind") or {})))
+    except Exception as e:
+        raise HTTPException(422, str(e))
+
+
 # ───────────── موديلات الطبيعة (Poly Haven، CC0) ─────────────
 @app.get("/api/models/search")
 def models_search(q: str = "", category: str = "", limit: int = 24):

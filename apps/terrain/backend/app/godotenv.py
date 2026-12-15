@@ -53,6 +53,12 @@ def lighting_for(project, hdri_mod=None) -> dict:
                            color=tuple(0.5 * c + 0.5 for c in rec["sun_color"]))
                 if not rec["has_sun"]:
                     out["energy"] = L.sun_energy * 0.35         # سماء غائمة: ضوء مباشر ضعيف وظل خفيف
+    if getattr(project, "mood", None) is not None and project.mood.enabled:
+        from . import moods
+        r = moods.resolve(project.mood, project.wind)
+        lc = moods._hex(r["light_color"])
+        out.update(hdri=None, file=None, az=r["light_azimuth"], el=r["light_elevation"], has_sun=True, color=lc,
+                   energy=L.sun_energy * r["light_energy"], ev=L.exposure + r["exposure_ev"], ambient=L.ambient_energy * r["ambient_energy"], mood=r)
     return out
 
 
@@ -64,18 +70,26 @@ def scene_parts(lt: dict, size_max_m: float) -> dict:
     """نصوص tscn: ext_resources للسماء، sub_resources للبيئة، وخصائص عقدة الشمس."""
     prof = lt["prof"]
     ext, sub = [], []
-    if lt["file"] is not None:
+    mp = None
+    if lt.get("mood"):
+        from . import moods
+        mp = moods.tscn_parts(lt["mood"], lt["quality"], size_max_m, ROOT)
+        ext.append(mp["ext"]); sub += mp["sub"]
+    elif lt["file"] is not None:
         ext.append(f'[ext_resource type="Texture2D" path="res://{ROOT}/sky/{lt["file"].name}" id="sky_hdr"]')
         sub.append(f'[sub_resource type="PanoramaSkyMaterial" id="sky_mat"]\npanorama = ExtResource("sky_hdr")\nfilter = true\nenergy_multiplier = {lt["sky_energy"]:.3f}\n')
     else:
         sub.append('[sub_resource type="ProceduralSkyMaterial" id="sky_mat"]\n')
-    sub.append('[sub_resource type="Sky" id="sky"]\nsky_material = SubResource("sky_mat")\n')
+    if mp is None:
+        sub.append('[sub_resource type="Sky" id="sky"]\nsky_material = SubResource("sky_mat")\n')
     env = ['[sub_resource type="Environment" id="env"]', "background_mode = 2", 'sky = SubResource("sky")',
-           "ambient_light_source = 3", f"ambient_light_energy = {lt['ambient']:.3f}", "reflected_light_source = 2",
+           "ambient_light_source = 2" if mp is not None else "ambient_light_source = 3", f"ambient_light_energy = {lt['ambient']:.3f}", "reflected_light_source = 2",
            "tonemap_mode = 4", f"tonemap_exposure = {2 ** lt['ev']:.4f}"]
     if lt["file"] is not None and abs(lt["rot"]) > 1e-6:
         env.append(f"sky_rotation = Vector3(0, {math.radians(lt['rot']):.5f}, 0)")
-    if prof["fog"]:
+    if mp is not None:
+        env = [x for x in env if x != "ambient_light_source = 2"] + mp["env"]
+    elif prof["fog"]:
         dens = max(0.00005, min(0.0015, 1.5 / max(size_max_m, 1000.0)))
         env += ["fog_enabled = true", "fog_light_color = Color(0.62, 0.70, 0.78, 1)", f"fog_density = {dens:.6f}", "fog_sky_affect = 0.15", "fog_aerial_perspective = 0.25"]
     if prof["ssao"]:

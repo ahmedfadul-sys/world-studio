@@ -172,3 +172,8 @@ export async function modelImpostorPut(id: string, png: Blob): Promise<void> {
   const r = await fetch(modelImpostorUrl(id), { method: "POST", headers: { "Content-Type": "image/png" }, body: png });
   if (!r.ok) throw new Error(await detail(r));
 }
+
+export interface MoodPreset { label: string; time_h: number; cloud_cover: number; cloud_speed: number; cloud_dark: number; fog_mult: number; haze: number; stars: number; light_mult: number; tint: string; tint_strength: number }
+export async function moodPresets(): Promise<Record<string, MoodPreset>> { const r = await fetch("/api/mood/presets"); if (!r.ok) throw new Error(`${r.status}`); return (await r.json()).presets; }
+export async function moodSkyGlsl(): Promise<{ uniforms: string; fn: string }> { const r = await fetch("/api/mood/sky-glsl"); if (!r.ok) throw new Error(`${r.status}`); return r.json(); }
+export async function moodResolve(mood: unknown, wind: unknown, signal?: AbortSignal): Promise<import("./types").MoodResolved> { return (await post("/api/mood/resolve", { mood, wind }, signal)).json(); }

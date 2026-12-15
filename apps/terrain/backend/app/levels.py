@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod
 
 ROOT = "World_Game"
 
@@ -204,6 +204,8 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
         for rel, txt in waterfx.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
         for rel, txt in wind_mod.files(project).items():
+            z.writestr(f"{ROOT}/{rel}", txt)
+        for rel, txt in moods_mod.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
         z.writestr(f"{ROOT}/tools/fly_camera.gd", godotenv.FLY_GD)
         z.writestr(f"{ROOT}/tools/FlyCam.tscn", godotenv.FLY_TSCN.replace("{ROOT}", ROOT))
