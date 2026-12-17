@@ -3,12 +3,15 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
-import { hdriFetch, hdriFileUrl, moodResolve, previewGlb, scatterPreview, type HdriRecord } from "./api";
+import { hdriFetch, hdriFileUrl, moodResolve, moodTable, previewGlb, scatterPreview, type HdriRecord } from "./api";
 import { ScatterView } from "./scatterView";
 import { WindFx } from "./windFx";
 import { WaterFx } from "./water";
 import { SkyFx } from "./atmos";
+import type { MoodResolved } from "./types";
 import { WeatherFx } from "./weatherFx";
+import { AmbienceFx } from "./ambience";
+import { atHour, type CycleTable } from "./cycle";
 import type { Project } from "./types";
 
 interface Scene3D {
@@ -41,6 +44,12 @@ export default function World3D({ project, onClose }: { project: Project; onClos
   const [az, setAz] = useState(135);
   const [el, setEl] = useState(40);
   const [sea, setSea] = useState(true);
+  const projRef = useRef(project); projRef.current = project;
+  const dayRef = useRef(1);
+  const flashRef = useRef(0);
+  const ambRef = useRef<AmbienceFx | null>(null);
+  const [sound, setSound] = useState(false);
+  const cycleTimer = useRef<number | null>(null);
   const [wire, setWire] = useState(false);
   const [marks, setMarks] = useState(true);
   const [plants, setPlants] = useState(true);
@@ -92,7 +101,8 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     };
     fit();
     const ro = new ResizeObserver(fit); ro.observe(el0);
-    renderer.setAnimationLoop((t) => { controls.update(); const st = S.current; if (st) { st.scatter?.setTime(t / 1000); st.scatter?.tick(camera, t); st.fx.tick(t, controls.target, st.span); st.water.tick(t / 1000); st.sky.tick(t / 1000, camera); st.weather.tick(t, camera.position, st.span, camera.position.distanceTo(controls.target)); } renderer.render(scene, camera); });
+    renderer.setAnimationLoop((t) => { controls.update(); const st = S.current; if (st) { st.scatter?.setTime(t / 1000); st.scatter?.tick(camera, t); st.fx.tick(t, controls.target, st.span); st.water.tick(t / 1000); st.sky.tick(t / 1000, camera); st.weather.tick(t, camera.position, st.span, camera.position.distanceTo(controls.target));
+      if (flashRef.current > 0.01) { const f = flashRef.current; st.hemi.intensity += 2.5 * f * f; flashRef.current *= 0.86; if (Math.random() < 0.08) flashRef.current = 1; } } renderer.render(scene, camera); });
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);
     return () => {
@@ -185,6 +195,13 @@ export default function World3D({ project, onClose }: { project: Project; onClos
   }, [exag, status]);
   useEffect(() => { S.current?.scatter?.setExag(exag); }, [exag]);
   useEffect(() => { S.current?.water.set(project.water, project.wind); }, [project.water, project.wind, plantInfo]);
+  useEffect(() => {          // أصوات الطبيعة (بعد ضغطة المستخدم) + وميض البرق
+    if (!sound || !project.ambience.enabled) { ambRef.current?.stop(); ambRef.current = null; return; }
+    const a = new AmbienceFx(); ambRef.current = a; void a.start();
+    a.onFlash = () => { flashRef.current = 1; };
+    const h = window.setInterval(() => a.update(projRef.current, projRef.current.mood.enabled ? dayRef.current : 1), 250);
+    return () => { clearInterval(h); a.stop(); };
+  }, [sound, project.ambience.enabled]); // eslint-disable-line
   useEffect(() => { S.current?.weather.set(project.weather, project); }, [project.weather, project.wind, project.lighting.quality, plantInfo, status]); // eslint-disable-line
   useEffect(() => { S.current?.scatter?.setWind(project.wind); S.current?.fx.setWind(project.wind); }, [project.wind, plantInfo]);
   useEffect(() => { S.current?.scatter?.setVisible(plants); }, [plants, plantInfo]);
@@ -230,22 +247,41 @@ export default function World3D({ project, onClose }: { project: Project; onClos
   }, [L.exposure, L.sky_energy, L.ambient_energy, L.sun_energy, L.hdri_rotation_deg, L.sun_from_hdri, L.hdri, sky, mood.enabled]); // eslint-disable-line
 
   // ── الأجواء الإجرائية: سماء وغيوم وضباب وشمس من وقت اليوم (القيم من الخلفية، نفسها المصدَّرة إلى Godot) ──
-  const moodKey = JSON.stringify([project.mood, project.wind.enabled, project.wind.direction_deg, project.wind.strength]);
+  const applyMood = (r: MoodResolved) => {
+    const s = S.current; if (!s) return;
+    dayRef.current = r.day_factor;
+    s.sky.set(r); s.sky.dome.visible = true; s.scene.background = new THREE.Color(r.horizon); s.scene.environment = null;
+    s.env?.dispose(); s.bg?.dispose(); s.env = null; s.bg = null;
+    const Lx = projRef.current.lighting;
+    s.hemi.color.set(r.ambient_color); s.hemi.groundColor.set(r.ambient_color).multiplyScalar(0.55); s.hemi.intensity = 1.6 * r.ambient_energy;
+    s.sun.color.set(r.light_color); s.sun.intensity = 2.2 * Lx.sun_energy * r.light_energy;
+    s.renderer.toneMappingExposure = 2 ** (Lx.exposure + r.exposure_ev);
+    const dens = Math.max(0.00001, Math.min(0.004, (0.3 / Math.max(s.span, 800)) * r.fog_mult));      // نفس معادلة moods.fog_density
+    s.scene.fog = new THREE.FogExp2(r.fog_color, dens * 0.85);
+    setAz(r.light_azimuth); setEl(Math.max(2.5, r.light_elevation));
+  };
+  const stopCycle = () => { if (cycleTimer.current !== null) { clearInterval(cycleTimer.current); cycleTimer.current = null; } };
+  const startCycle = (base: MoodResolved) => {
+    stopCycle(); const s = S.current; if (!s) return;
+    const ac = new AbortController();
+    moodTable(projRef.current, ac.signal).then((tbl: CycleTable) => {
+      if (S.current !== s) return;
+      const m = projRef.current.mood, daySec = Math.min(m.cycle_minutes * 60, 90), t0 = performance.now();
+      cycleTimer.current = window.setInterval(() => applyMood(atHour(tbl, m.time_h + ((performance.now() - t0) / 1000 / daySec) * 24, base)), 100);
+    }).catch(() => undefined);
+  };
+  useEffect(() => () => stopCycle(), []);
+  const moodKey = JSON.stringify([project.mood, project.wind.enabled, project.wind.direction_deg, project.wind.strength, project.lighting.sun_energy, project.lighting.exposure, project.lighting.ambient_energy]);
   useEffect(() => {
     const s = S.current; if (!s) return;
+    stopCycle();
     if (!mood.enabled) { s.sky.dome.visible = false; s.scene.fog = null; s.hemi.color.set(0xdbeaff); s.hemi.groundColor.set(0x5a5040); s.sun.color.set(0xfff2dd); return; }
     const ac = new AbortController();
     const h = setTimeout(() => {
       moodResolve(project.mood, project.wind, ac.signal).then((r) => {
         if (S.current !== s) return;
-        s.sky.set(r); s.sky.dome.visible = true; s.scene.background = new THREE.Color(r.horizon); s.scene.environment = null;
-        s.env?.dispose(); s.bg?.dispose(); s.env = null; s.bg = null;
-        s.hemi.color.set(r.ambient_color); s.hemi.groundColor.set(r.ambient_color).multiplyScalar(0.55); s.hemi.intensity = 1.6 * r.ambient_energy;
-        s.sun.color.set(r.light_color); s.sun.intensity = 2.2 * L.sun_energy * r.light_energy;
-        s.renderer.toneMappingExposure = 2 ** (L.exposure + r.exposure_ev);
-        const dens = Math.max(0.00001, Math.min(0.004, (0.3 / Math.max(s.span, 800)) * r.fog_mult));      // نفس معادلة moods.fog_density
-        s.scene.fog = new THREE.FogExp2(r.fog_color, dens * 0.85);
-        setAz(r.light_azimuth); setEl(Math.max(2.5, r.light_elevation));
+        applyMood(r);
+        if (project.mood.cycle_minutes > 0) startCycle(r);
       }).catch(() => undefined);
     }, 120);
     return () => { clearTimeout(h); ac.abort(); };
@@ -291,6 +327,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
         <label>تضخيم الارتفاع ×{exag.toFixed(1)} <input type="range" min={1} max={6} step={0.1} value={exag} onChange={(e) => setExag(Number(e.target.value))} /></label>
         <label>اتجاه الشمس <input type="range" min={0} max={360} value={az} onChange={(e) => setAz(Number(e.target.value))} /></label>
         <label>ارتفاعها <input type="range" min={2} max={85} value={el} onChange={(e) => setEl(Number(e.target.value))} /></label>
+        {project.ambience.enabled && <label><input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> صوت</label>}
         <label><input type="checkbox" checked={sea} onChange={(e) => setSea(e.target.checked)} /> الماء (بحر وبحيرات وأنهار)</label>
         <label><input type="checkbox" checked={plants} onChange={(e) => setPlants(e.target.checked)} /> النباتات والصخور</label>
         <label>مدى الرسم ×{reach.toFixed(1)} <input type="range" min={0.3} max={2} step={0.1} value={reach} onChange={(e) => setReach(Number(e.target.value))} /></label>

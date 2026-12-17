@@ -9,6 +9,7 @@ const PerfBench = lazy(() => import("./PerfBench"));      // three.js يُحمَ
 import LightingPanel from "./LightingPanel";
 import MoodPanel from "./MoodPanel";
 import WeatherPanel from "./WeatherPanel";
+import AmbiencePanel from "./AmbiencePanel";
 import WindPanel from "./WindPanel";
 import ModelBrowser from "./ModelBrowser";
 import TexBrowser from "./TexBrowser";
@@ -17,7 +18,7 @@ import { sampleZ } from "./render";
 import { WATER_PRESETS } from "./water";
 import {
   BIOME_PRESETS, LINE_META, POINT_META, POI_META, SITE_META, ZONE_META, conflict, defaultProject, newBiome, newLine, newPoi, newPoint, newSite, newZone, polyArea, siteExt, sliceAndDice,
-  defaultAtmosphere, defaultLighting, defaultMood, defaultWeather, defaultWind, defaultDerived, defaultDetail, defaultKit, newKitPiece, KIT_ROLES, type KitRole, defaultRoads, defaultWater, defaultSpecies, BUILTIN_MAT_COLORS, type ScatterSpecies, type DetailKind, type ScatterKind, defaultSurface, type Biome, type Candidate, type CellSpec, type Fall, type Lot, type Poi, type PoiKind, type RouteResult, type SimResult, type Material, type LineFeature, type LineKind, type PointFeature, type PointKind, type Preview, type Project, type Site, type SiteKind, type XY, type Zone, type ZoneLayer,
+  defaultAtmosphere, defaultLighting, defaultMood, defaultWeather, defaultAmbience, defaultWind, defaultDerived, defaultDetail, defaultKit, newKitPiece, KIT_ROLES, type KitRole, defaultRoads, defaultWater, defaultSpecies, BUILTIN_MAT_COLORS, type ScatterSpecies, type DetailKind, type ScatterKind, defaultSurface, type Biome, type Candidate, type CellSpec, type Fall, type Lot, type Poi, type PoiKind, type RouteResult, type SimResult, type Material, type LineFeature, type LineKind, type PointFeature, type PointKind, type Preview, type Project, type Site, type SiteKind, type XY, type Zone, type ZoneLayer,
 } from "./types";
 
 function Num({ value, onChange, step = 1, min, max }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number }) {
@@ -138,7 +139,7 @@ export default function App() {
   useLayoutEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("tf-theme", theme); } catch { /* التخزين غير متاح */ } }, [theme]);
   useEffect(() => { if (sel || cellSel) { setTab("design"); setSideOpen(true); } }, [sel, cellSel]);   // اختيار عنصر في الخريطة يفتح محرره
 
-  const terrainKey = JSON.stringify({ ...project, atmosphere: null, lighting: null, mood: null, weather: null, wind: null, surface: null, scatter: null, detail: null, water: null, roads: null, kit: null });          // تعديل الجو لا يغيّر الارتفاعات فلا يعيد حساب المعاينة
+  const terrainKey = JSON.stringify({ ...project, atmosphere: null, lighting: null, mood: null, weather: null, ambience: null, wind: null, surface: null, scatter: null, detail: null, water: null, roads: null, kit: null });          // تعديل الجو لا يغيّر الارتفاعات فلا يعيد حساب المعاينة
   useEffect(() => {
     const ac = new AbortController();
     const h = setTimeout(() => fetchPreview(project, ac.signal, 513, viewMat).then((pv) => { setPreview(pv); setErr(null); })
@@ -377,6 +378,7 @@ export default function App() {
       p.materials = (p.materials ?? []).map((m) => ({ roughness: null, height: null, pack: null, roughness_value: 0.9, detail_amp_m: null, detail_kind: null, ...(m as Partial<Material>) } as Material));   // ملفات قديمة بلا PBR
       p.atmosphere = { ...defaultAtmosphere(), ...(p.atmosphere ?? {}) };          // الملفات القديمة بلا جو
       p.wind = { ...defaultWind(), ...(p.wind ?? {}) };
+      p.ambience = { ...defaultAmbience(), ...(p.ambience ?? {}) };
       p.weather = { ...defaultWeather(), ...(p.weather ?? {}) };                    // الملفات القديمة بلا طقس
       p.mood = { ...defaultMood(), ...(p.mood ?? {}) };                              // الملفات القديمة بلا أجواء
       p.lighting = { ...defaultLighting(), ...(p.lighting ?? {}) };                // الملفات القديمة بلا إضاءة HDRI
@@ -1000,6 +1002,7 @@ export default function App() {
 
         <MoodPanel project={project} set={set} />
         <WeatherPanel project={project} set={set} />
+        <AmbiencePanel project={project} set={set} />
         <LightingPanel project={project} set={set} />
         <WindPanel project={project} set={set} />
 

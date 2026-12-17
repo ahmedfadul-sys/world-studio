@@ -457,7 +457,8 @@ class Mood(BaseModel):
     النمط الجاهز (preset) يملأ بقية الحقول من الواجهة ثم تُعدَّل يدوياً؛ الحسابات كلها في moods.resolve."""
     enabled: bool = False
     preset: str = Field("realistic", pattern=r"^[a-z_]{1,24}$")
-    time_h: float = Field(14.0, ge=0, le=24)                  # 6 شروق، 12 ظهر، 18 غروب، 0 منتصف الليل
+    time_h: float = Field(14.0, ge=0, le=24)                  # 6 شروق، 12 ظهر، 18 غروب، 0 منتصف الليل (بداية الدورة إن كانت مفعّلة)
+    cycle_minutes: float = Field(0.0, ge=0, le=240)           # 0 = وقت ثابت؛ غير ذلك = دورة نهار وليل حيّة، طول اليوم الكامل بالدقائق الحقيقية
     cloud_cover: float = Field(0.35, ge=0, le=1)
     cloud_speed: float = Field(1.0, ge=0, le=5)               # مضاعف انجراف الغيوم (يتبع اتجاه الرياح وقوتها)
     cloud_dark: float = Field(0.0, ge=0, le=1)                # 0 بيضاء، 1 عاصفة سوداء
@@ -477,6 +478,17 @@ class Weather(BaseModel):
     intensity: float = Field(0.6, ge=0, le=1)
     wet_ground: bool = True                                   # مطر: أرض أغمق وأكثر لمعاناً
     snow_cover: float = Field(0.0, ge=0, le=1)                # ثلج: تغطية الأسطح المائلة للأعلى
+
+
+class Ambience(BaseModel):
+    """أصوات الطبيعة (مولَّدة بالكود، CC0): رياح، مطر، رعد، صراصير ليلاً، طيور نهاراً. تتبع الطقس ووقت اليوم والرياح تلقائياً."""
+    enabled: bool = False
+    volume: float = Field(0.7, ge=0, le=1)
+    wind: bool = True
+    rain: bool = True
+    thunder: bool = True
+    crickets: bool = True
+    birds: bool = True
 
 
 class ExportSettings(BaseModel):
@@ -527,6 +539,7 @@ class Project(BaseModel):
     atmosphere: Atmosphere = Atmosphere()                     # اختياري في الملفات القديمة (تُملأ بالقيم الافتراضية)
     wind: Wind = Wind()                                       # رياح وغبار وأوراق
     lighting: Lighting = Lighting()                           # إضاءة HDRI وجودة التصدير إلى Godot
+    ambience: Ambience = Ambience()                           # أصوات الطبيعة (اختياري)
     weather: Weather = Weather()                              # مطر/ثلج/عاصفة رملية (اختياري)
     mood: Mood = Mood()                                       # أجواء: سماء إجرائية وغيوم وضباب ووقت اليوم (اختياري)
     levels: List[Level] = []                                  # اختياري في الملفات القديمة: تقسيم العالم إلى مراحل

@@ -180,3 +180,4 @@ export async function moodResolve(mood: unknown, wind: unknown, signal?: AbortSi
 
 export interface WeatherPreset { label: string; kind: "rain" | "snow" | "sand"; intensity: number; wet_ground: boolean; snow_cover: number; mood: string }
 export async function weatherPresets(): Promise<Record<string, WeatherPreset>> { const r = await fetch("/api/weather/presets"); if (!r.ok) throw new Error(`${r.status}`); return (await r.json()).presets; }
+export async function moodTable(project: unknown, signal?: AbortSignal): Promise<import("./cycle").CycleTable> { return (await post("/api/mood/table", project, signal)).json(); }
