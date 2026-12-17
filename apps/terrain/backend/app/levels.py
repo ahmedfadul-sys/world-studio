@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod, weather as weather_mod
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod, weather as weather_mod, audio as audio_mod
 
 ROOT = "World_Game"
 
@@ -40,6 +40,21 @@ func _ready() -> void:
 		wx.set_script(load(weather_path))
 		add_child(wx)
 		wx.call("setup", self, base.get_base_dir())
+	# دورة النهار والليل الحيّة ثم أصوات الطبيعة (الأصوات تقرأ وقت اليوم من الدورة).
+	var cycle_path := base.get_base_dir() + "/tools/day_cycle.gd"
+	if ResourceLoader.exists(cycle_path):
+		var dc := Node.new()
+		dc.name = "DayCycleSetup"
+		dc.set_script(load(cycle_path))
+		add_child(dc)
+		dc.call("setup", self, base.get_base_dir())
+	var amb_path := base.get_base_dir() + "/tools/ambience.gd"
+	if ResourceLoader.exists(amb_path):
+		var am := Node.new()
+		am.name = "AmbienceSetup"
+		am.set_script(load(amb_path))
+		add_child(am)
+		am.call("setup", self, base.get_base_dir())
 	# التصادم يُولَّد عند الاستيراد (الاسم Terrain-col)؛ هذا احتياط إن لم يوجد.
 	for n in find_children("Terrain*", "MeshInstance3D", true, false):
 		var has_body := false
@@ -214,6 +229,8 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
         for rel, txt in wind_mod.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
         for rel, txt in weather_mod.files(project).items():
+            z.writestr(f"{ROOT}/{rel}", txt)
+        for rel, txt in audio_mod.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
         for rel, txt in moods_mod.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)

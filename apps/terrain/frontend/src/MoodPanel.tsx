@@ -26,6 +26,8 @@ export default function MoodPanel({ project, set }: { project: Project; set: (fn
             <option value="">— مخصّص —</option>{Object.entries(presets).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
         <Slider label={`وقت اليوم ${clock(M.time_h)}`} value={M.time_h} min={0} max={24} step={0.1} onChange={(v) => up({ time_h: v })} />
         <div className="row">{QUICK.map(([n, h]) => <button key={n} onClick={() => up({ time_h: h })}>{n}</button>)}</div>
+        <Slider label={M.cycle_minutes > 0 ? `دورة نهار وليل حيّة: اليوم كله = ${M.cycle_minutes} دقيقة` : "دورة نهار وليل حيّة: متوقفة (وقت ثابت)"} value={M.cycle_minutes} min={0} max={120} step={1} onChange={(v) => up({ cycle_minutes: v })} />
+        {M.cycle_minutes > 0 && <p className="hint">تبدأ الدورة من «وقت اليوم» أعلاه. في معاينة المتصفح تُسرَّع الدورة (يوم كامل خلال 90 ثانية كحدّ أقصى) لتراها؛ في Godot تجري بالسرعة المحددة.</p>}
         <Slider label="كثافة الغيوم" value={M.cloud_cover} min={0} max={1} step={0.05} onChange={(v) => up({ cloud_cover: v })} />
         <Slider label="سرعة الغيوم (مع الرياح)" value={M.cloud_speed} min={0} max={5} step={0.1} onChange={(v) => up({ cloud_speed: v })} />
         <Slider label="قتامة الغيوم (عاصفة)" value={M.cloud_dark} min={0} max={1} step={0.05} onChange={(v) => up({ cloud_dark: v })} />

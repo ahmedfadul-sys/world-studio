@@ -363,6 +363,22 @@ def mood_resolve(req: dict):
         raise HTTPException(422, str(e))
 
 
+@app.post("/api/mood/table")
+def mood_table(project: Project):
+    """جدول يوم كامل (96 عيّنة) لدورة النهار في المعاينة، من resolve نفسها."""
+    from . import moods
+    return moods.cycle_table(project)
+
+
+@app.get("/api/audio/{name}.wav")
+def audio_wav(name: str):
+    from . import audio
+    from fastapi import Response
+    if name not in audio.NAMES:
+        raise HTTPException(404, "unknown sound")
+    return Response(audio.wav_bytes(name), media_type="audio/wav", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/api/weather/presets")
 def weather_presets():
     from . import weather

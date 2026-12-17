@@ -108,13 +108,13 @@ def resolve(mood, wind=None) -> dict:
     sun_color = _tint(st["sun_color"], tint, k * 0.6)
     sun_e = st["sun_energy"]
     # القمر يضيء بعد غروب الشمس تماماً
-    moon_e = 0.30 * _smooth(3.0, 9.0, -e) if e < -3.0 else 0.0
+    moon_e = 0.30 if e < -3.0 else 0.0
     if e < -3.0:
         light_az, light_el = (az + 180.0) % 360.0, 38.0
         light_color, light_energy = _tint(_hex(MOON_COLOR), tint, k * 0.5), moon_e
     else:
         light_az, light_el = az, max(e, 2.5)
-        light_color, light_energy = sun_color, sun_e
+        light_color, light_energy = sun_color, max(sun_e, 0.30)          # وهج الشفق: لا فجوة مظلمة بين الشمس والقمر
     light_energy *= mood.light_mult
     cover = mood.cloud_cover
     # الغيوم: لون مضيء من لون الشمس/الأفق ولون ظل يميل إلى الأسود الأزرق، وتغمق مع cloud_dark
@@ -137,7 +137,7 @@ def resolve(mood, wind=None) -> dict:
     return {
         "elevation_deg": round(e, 3), "light_azimuth": round(light_az, 3), "light_elevation": round(light_el, 3),
         "light_color": to_hex(light_color), "light_energy": round(light_energy, 4), "is_moon": bool(e < -3.0),
-        "ambient_energy": round(ambient, 4), "ambient_color": to_hex(amb_col), "sun_dir": _dir(az, e), "sun_visible": 1.0 if e > -3.0 else 0.0, "sun_color": to_hex(sun_color),
+        "day_factor": round(day, 4), "ambient_energy": round(ambient, 4), "ambient_color": to_hex(amb_col), "sun_dir": _dir(az, e), "sun_visible": 1.0 if e > -3.0 else 0.0, "sun_color": to_hex(sun_color),
         "zenith": to_hex(zenith), "horizon": to_hex(horizon), "ground": to_hex(ground), "fog_color": to_hex(fog),
         "cloud_lit": to_hex(lit), "cloud_shade": to_hex(shade), "cloud_cover": round(cover, 3), "cloud_speed": mood.cloud_speed,
         "stars": round(st["stars"] * mood.stars * (1.0 - 0.9 * cover), 3), "haze": mood.haze, "fog_mult": mood.fog_mult,
@@ -292,5 +292,120 @@ def files(project) -> Dict[str, str]:
     if not m.enabled:
         return {}
     r = resolve(m, project.wind)
-    return {"sky/tf_sky.gdshader": sky_shader(),
+    extra = {"tools/day_cycle.gd": day_cycle_gd(project)} if m.cycle_minutes > 0 else {}
+    return {**extra, "sky/tf_sky.gdshader": sky_shader(),
             "sky/mood.json": json.dumps({"format": "terrainforge-mood", "preset": m.preset, "time_h": m.time_h, "resolved": r, "shader_params": shader_params(r)}, ensure_ascii=False, indent=1)}
+
+
+# ── دورة النهار والليل الحيّة ──
+CYCLE_N = 96          # عيّنات لليوم كاملاً (كل 15 دقيقة)
+
+
+def cycle_table(project, n: int = CYCLE_N) -> dict:
+    """جدول عيّنات لليوم كله من resolve نفسها (لا منطق ألوان مكرَّر): يُخبَز في day_cycle.gd ويُستعمل في المعاينة بالاستيفاء الخطي."""
+    m, L = project.mood, project.lighting
+    rows = [resolve(m.model_copy(update={"time_h": 24.0 * k / n}), project.wind) for k in range(n)]
+    def col(k): return [r[k] for r in rows]
+    ld = []
+    for r in rows:
+        ld.append(_dir(r["light_azimuth"], r["light_elevation"]))
+    return {"n": n, "light_dir": ld, "light_color": col("light_color"), "light_energy": col("light_energy"),
+            "ambient_color": col("ambient_color"), "ambient_energy": col("ambient_energy"), "exposure_ev": col("exposure_ev"), "fog_color": col("fog_color"),
+            "zenith": col("zenith"), "horizon": col("horizon"), "ground": col("ground"), "sun_color": col("sun_color"), "sun_dir": col("sun_dir"),
+            "sun_visible": col("sun_visible"), "cloud_lit": col("cloud_lit"), "cloud_shade": col("cloud_shade"), "stars": col("stars"), "day_factor": col("day_factor")}
+
+
+def _arr(vals, kind: str) -> str:
+    if kind == "color":
+        return "PackedColorArray([" + ", ".join(_gd_val(v) for v in vals) + "])"
+    if kind == "vec3":
+        return "PackedVector3Array([" + ", ".join(f"Vector3({v[0]:.5f}, {v[1]:.5f}, {v[2]:.5f})" for v in vals) + "])"
+    return "PackedFloat32Array([" + ", ".join(f"{float(v):.4f}" for v in vals) + "])"
+
+
+def day_cycle_gd(project) -> str:
+    t = cycle_table(project)
+    m, L = project.mood, project.lighting
+    return f'''extends Node
+## دورة نهار وليل حيّة (TerrainForge): تحرّك الشمس/القمر وألوان السماء والضباب والإضاءة على جدول عيّنات يومي مخبوز من نفس الحسابات المستعملة في المعاينة.
+## يُوصَل تلقائياً من level.gd. التحكم من الكود: set_time_of_day(ساعة 0..24)، و running = false للإيقاف.
+const CYCLE_S := {m.cycle_minutes * 60.0:.1f}
+const N := {t["n"]}
+var running := true
+var _t := {m.time_h / 24.0:.5f}
+var _sun: DirectionalLight3D
+var _env: Environment
+var _sky: ShaderMaterial
+var _ldir := {_arr(t["light_dir"], "vec3")}
+var _lcol := {_arr(t["light_color"], "color")}
+var _len := {_arr([L.sun_energy * v for v in t["light_energy"]], "f")}
+var _acol := {_arr(t["ambient_color"], "color")}
+var _aen := {_arr([L.ambient_energy * v for v in t["ambient_energy"]], "f")}
+var _ev := {_arr([L.exposure + v for v in t["exposure_ev"]], "f")}
+var _fog := {_arr(t["fog_color"], "color")}
+var _zen := {_arr(t["zenith"], "color")}
+var _hor := {_arr(t["horizon"], "color")}
+var _gnd := {_arr(t["ground"], "color")}
+var _scol := {_arr(t["sun_color"], "color")}
+var _sdir := {_arr(t["sun_dir"], "vec3")}
+var _svis := {_arr(t["sun_visible"], "f")}
+var _clit := {_arr(t["cloud_lit"], "color")}
+var _csh := {_arr(t["cloud_shade"], "color")}
+var _stars := {_arr(t["stars"], "f")}
+var _day := {_arr(t["day_factor"], "f")}
+
+func setup(level: Node3D, _root_dir: String) -> void:
+	_sun = level.get_node_or_null("Sun") as DirectionalLight3D
+	var we := level.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if we != null and we.environment != null:
+		_env = we.environment
+		if _env.sky != null:
+			_sky = _env.sky.sky_material as ShaderMaterial
+	_apply(_t)
+
+func set_time_of_day(hour: float) -> void:
+	_t = fposmod(hour / 24.0, 1.0)
+	_apply(_t)
+
+func get_time_of_day() -> float:
+	return _t * 24.0
+
+## 0 ليلاً … 1 نهاراً (تستعمله أصوات الطبيعة).
+func day_factor() -> float:
+	var f := _t * N
+	var i := int(floor(f)) % N
+	return lerpf(_day[i], _day[(i + 1) % N], f - floor(f))
+
+func _process(delta: float) -> void:
+	if not running or CYCLE_S <= 0.0:
+		return
+	_t = fposmod(_t + delta / CYCLE_S, 1.0)
+	_apply(_t)
+
+func _apply(t: float) -> void:
+	var f := t * N
+	var i := int(floor(f)) % N
+	var j := (i + 1) % N
+	var a := f - floor(f)
+	if _sun != null:
+		var ld := _ldir[i].lerp(_ldir[j], a).normalized()
+		_sun.transform.basis = Basis.looking_at(-ld, Vector3.UP)
+		_sun.light_color = _lcol[i].lerp(_lcol[j], a)
+		_sun.light_energy = lerpf(_len[i], _len[j], a)
+		_sun.shadow_enabled = _sun.light_energy > 0.05
+	if _env != null:
+		_env.ambient_light_color = _acol[i].lerp(_acol[j], a)
+		_env.ambient_light_energy = lerpf(_aen[i], _aen[j], a)
+		_env.fog_light_color = _fog[i].lerp(_fog[j], a)
+		_env.tonemap_exposure = pow(2.0, lerpf(_ev[i], _ev[j], a))
+	if _sky != null:
+		_sky.set_shader_parameter("zenith_col", _zen[i].lerp(_zen[j], a))
+		_sky.set_shader_parameter("horizon_col", _hor[i].lerp(_hor[j], a))
+		_sky.set_shader_parameter("ground_col", _gnd[i].lerp(_gnd[j], a))
+		_sky.set_shader_parameter("sun_col", _scol[i].lerp(_scol[j], a))
+		_sky.set_shader_parameter("sun_dir", _sdir[i].lerp(_sdir[j], a).normalized())
+		_sky.set_shader_parameter("sun_vis", lerpf(_svis[i], _svis[j], a))
+		_sky.set_shader_parameter("cloud_lit", _clit[i].lerp(_clit[j], a))
+		_sky.set_shader_parameter("cloud_shade", _csh[i].lerp(_csh[j], a))
+		_sky.set_shader_parameter("stars", lerpf(_stars[i], _stars[j], a))
+'''
