@@ -177,3 +177,6 @@ export interface MoodPreset { label: string; time_h: number; cloud_cover: number
 export async function moodPresets(): Promise<Record<string, MoodPreset>> { const r = await fetch("/api/mood/presets"); if (!r.ok) throw new Error(`${r.status}`); return (await r.json()).presets; }
 export async function moodSkyGlsl(): Promise<{ uniforms: string; fn: string }> { const r = await fetch("/api/mood/sky-glsl"); if (!r.ok) throw new Error(`${r.status}`); return r.json(); }
 export async function moodResolve(mood: unknown, wind: unknown, signal?: AbortSignal): Promise<import("./types").MoodResolved> { return (await post("/api/mood/resolve", { mood, wind }, signal)).json(); }
+
+export interface WeatherPreset { label: string; kind: "rain" | "snow" | "sand"; intensity: number; wet_ground: boolean; snow_cover: number; mood: string }
+export async function weatherPresets(): Promise<Record<string, WeatherPreset>> { const r = await fetch("/api/weather/presets"); if (!r.ok) throw new Error(`${r.status}`); return (await r.json()).presets; }

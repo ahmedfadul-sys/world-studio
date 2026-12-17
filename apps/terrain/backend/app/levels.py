@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod, weather as weather_mod
 
 ROOT = "World_Game"
 
@@ -32,6 +32,14 @@ func _ready() -> void:
 		ws.set_script(load(water_path))
 		add_child(ws)
 		ws.call("setup", self, base.get_base_dir())
+	# الطقس (مطر/ثلج/عاصفة رملية + سطح مبلل أو ثلجي) إن صُدِّر.
+	var weather_path := base.get_base_dir() + "/tools/weather_setup.gd"
+	if ResourceLoader.exists(weather_path):
+		var wx := Node.new()
+		wx.name = "WeatherSetup"
+		wx.set_script(load(weather_path))
+		add_child(wx)
+		wx.call("setup", self, base.get_base_dir())
 	# التصادم يُولَّد عند الاستيراد (الاسم Terrain-col)؛ هذا احتياط إن لم يوجد.
 	for n in find_children("Terrain*", "MeshInstance3D", true, false):
 		var has_body := false
@@ -204,6 +212,8 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
         for rel, txt in waterfx.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
         for rel, txt in wind_mod.files(project).items():
+            z.writestr(f"{ROOT}/{rel}", txt)
+        for rel, txt in weather_mod.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
         for rel, txt in moods_mod.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
