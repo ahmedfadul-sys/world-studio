@@ -469,6 +469,16 @@ class Mood(BaseModel):
     tint_strength: float = Field(0.0, ge=0, le=1)             # يميل بالسماء والضباب والضوء والغيوم إلى اللون
 
 
+class Weather(BaseModel):
+    """الطقس: مطر أو ثلج أو عاصفة رملية. جسيمات تتبع الكاميرا في Godot والمعاينة، وسطح مبلل أو مغطّى بالثلج. الاتجاه من الرياح."""
+    enabled: bool = False
+    preset: str = Field("light_rain", pattern=r"^[a-z_]{1,24}$")
+    kind: Literal["rain", "snow", "sand"] = "rain"
+    intensity: float = Field(0.6, ge=0, le=1)
+    wet_ground: bool = True                                   # مطر: أرض أغمق وأكثر لمعاناً
+    snow_cover: float = Field(0.0, ge=0, le=1)                # ثلج: تغطية الأسطح المائلة للأعلى
+
+
 class ExportSettings(BaseModel):
     resolution: Literal[513, 1025, 2049, 4097] = 1025        # صورة واحدة: الضلع الأطول
     mask_px: Literal[513, 1025, 2049] = 1025                  # دقة أقنعة الغطاء النباتي
@@ -517,6 +527,7 @@ class Project(BaseModel):
     atmosphere: Atmosphere = Atmosphere()                     # اختياري في الملفات القديمة (تُملأ بالقيم الافتراضية)
     wind: Wind = Wind()                                       # رياح وغبار وأوراق
     lighting: Lighting = Lighting()                           # إضاءة HDRI وجودة التصدير إلى Godot
+    weather: Weather = Weather()                              # مطر/ثلج/عاصفة رملية (اختياري)
     mood: Mood = Mood()                                       # أجواء: سماء إجرائية وغيوم وضباب ووقت اليوم (اختياري)
     levels: List[Level] = []                                  # اختياري في الملفات القديمة: تقسيم العالم إلى مراحل
     export: ExportSettings = ExportSettings()

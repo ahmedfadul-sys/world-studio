@@ -113,12 +113,14 @@ export const defaultLighting = (): Lighting => ({ quality: "medium", hdri: null,
 export interface Mood { enabled: boolean; preset: string; time_h: number; cloud_cover: number; cloud_speed: number; cloud_dark: number; fog_mult: number; haze: number; stars: number; light_mult: number; tint: string; tint_strength: number }
 export const defaultMood = (): Mood => ({ enabled: false, preset: "realistic", time_h: 14, cloud_cover: 0.35, cloud_speed: 1, cloud_dark: 0, fog_mult: 1, haze: 0.3, stars: 1, light_mult: 1, tint: "#ffffff", tint_strength: 0 });
 export interface MoodResolved { elevation_deg: number; light_azimuth: number; light_elevation: number; light_color: string; light_energy: number; is_moon: boolean; ambient_energy: number; ambient_color: string; sun_dir: number[]; sun_visible: number; sun_color: string; zenith: string; horizon: string; ground: string; fog_color: string; cloud_lit: string; cloud_shade: string; cloud_cover: number; cloud_speed: number; stars: number; haze: number; fog_mult: number; wind_dir: number[]; wind_strength: number; exposure_ev: number }
+export interface Weather { enabled: boolean; preset: string; kind: "rain" | "snow" | "sand"; intensity: number; wet_ground: boolean; snow_cover: number }
+export const defaultWeather = (): Weather => ({ enabled: false, preset: "light_rain", kind: "rain", intensity: 0.6, wet_ground: true, snow_cover: 0 });
 export interface Level { id: string; name: string; x_m: number; y_m: number; w_m: number; h_m: number; points?: [number, number][] }
 export interface Project {
   version: number; name: string;
   world: { size_x_m: number; size_y_m: number; cell_size_m: number; chunk_size_m: number; seed: number; sea_level_m: number };
   base: { elevation_m: number; noise_amplitude_m: number; noise_scale_m: number; octaves: number; noise_mode: "off" | "amplitude" | "range"; noise_min_m: number; noise_max_m: number; noise_bias: number; cell_blend: number; cell_detail: number };
-  biomes: Biome[]; cells: CellSpec[]; points: PointFeature[]; lines: LineFeature[]; sites: Site[]; zones: Zone[]; pois: Poi[]; player: PlayerModel; materials: Material[]; paint: PaintRules; erosion: Erosion; kit: Kit; roads: Roads; water: Water; detail: Detail; scatter: Scatter; derived: Derived; surface: Surface; atmosphere: Atmosphere; lighting: Lighting; wind: Wind; mood: Mood; levels?: Level[];
+  biomes: Biome[]; cells: CellSpec[]; points: PointFeature[]; lines: LineFeature[]; sites: Site[]; zones: Zone[]; pois: Poi[]; player: PlayerModel; materials: Material[]; paint: PaintRules; erosion: Erosion; kit: Kit; roads: Roads; water: Water; detail: Detail; scatter: Scatter; derived: Derived; surface: Surface; atmosphere: Atmosphere; lighting: Lighting; wind: Wind; mood: Mood; weather: Weather; levels?: Level[];
   export: { resolution: 513 | 1025 | 2049 | 4097; tile_px: 513 | 1025 | 2049; mask_px: 513 | 1025 | 2049; mode: "auto" | "fixed"; zmin_m: number; zmax_m: number; glb_resolution: 257 | 513 | 1025 | 2049; glb_texture_px: 1024 | 2048 | 4096 };
 }
 export interface LinearInfo { id: string; kind: LineKind; length_m: number; s: number[]; ground: number[]; design: number[] | null; x: number[]; y: number[] }
@@ -273,6 +275,7 @@ export const defaultProject = (): Project => ({
   atmosphere: defaultAtmosphere(),
   lighting: defaultLighting(),
   mood: defaultMood(),
+  weather: defaultWeather(),
   wind: defaultWind(),
   export: { resolution: 1025, tile_px: 1025, mask_px: 1025, mode: "auto", zmin_m: 0, zmax_m: 1000, glb_resolution: 1025, glb_texture_px: 2048 },
 });

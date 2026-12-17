@@ -363,6 +363,12 @@ def mood_resolve(req: dict):
         raise HTTPException(422, str(e))
 
 
+@app.get("/api/weather/presets")
+def weather_presets():
+    from . import weather
+    return {"presets": weather.PRESETS}
+
+
 # ───────────── موديلات الطبيعة (Poly Haven، CC0) ─────────────
 @app.get("/api/models/search")
 def models_search(q: str = "", category: str = "", limit: int = 24):

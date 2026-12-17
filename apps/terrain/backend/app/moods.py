@@ -43,6 +43,9 @@ PRESETS: Dict[str, dict] = {
     "desert": {"label": "صحراء حارّة", "time_h": 12.5, "cloud_cover": 0.08, "cloud_speed": 0.6, "cloud_dark": 0.0, "fog_mult": 0.7, "haze": 0.8, "stars": 1.0, "light_mult": 1.15, "tint": "#ffb668", "tint_strength": 0.4},
     "dark": {"label": "مظلم دائماً (ليل)", "time_h": 23.5, "cloud_cover": 0.35, "cloud_speed": 0.7, "cloud_dark": 0.2, "fog_mult": 2.0, "haze": 0.4, "stars": 1.0, "light_mult": 1.0, "tint": "#3a4a8a", "tint_strength": 0.15},
     "dusk": {"label": "شفق بنفسجي دائم", "time_h": 18.9, "cloud_cover": 0.55, "cloud_speed": 0.8, "cloud_dark": 0.3, "fog_mult": 2.2, "haze": 0.6, "stars": 1.0, "light_mult": 0.9, "tint": "#8a4fd0", "tint_strength": 0.45},
+    "rainy": {"label": "ماطر رمادي", "time_h": 14.0, "cloud_cover": 0.95, "cloud_speed": 1.4, "cloud_dark": 0.55, "fog_mult": 2.2, "haze": 0.6, "stars": 1.0, "light_mult": 0.55, "tint": "#7f8fa3", "tint_strength": 0.3},
+    "snowy": {"label": "ثلجي أبيض", "time_h": 13.0, "cloud_cover": 0.95, "cloud_speed": 0.9, "cloud_dark": 0.15, "fog_mult": 3.0, "haze": 0.8, "stars": 1.0, "light_mult": 0.85, "tint": "#dfe8f5", "tint_strength": 0.45},
+    "sandstorm": {"label": "عاصفة رملية", "time_h": 13.0, "cloud_cover": 0.7, "cloud_speed": 2.5, "cloud_dark": 0.2, "fog_mult": 6.0, "haze": 0.95, "stars": 1.0, "light_mult": 0.7, "tint": "#c89a5a", "tint_strength": 0.65},
     "tinted": {"label": "بلون معيّن (اختر اللون)", "time_h": 14.0, "cloud_cover": 0.4, "cloud_speed": 1.0, "cloud_dark": 0.0, "fog_mult": 1.5, "haze": 0.5, "stars": 1.0, "light_mult": 1.0, "tint": "#d0603a", "tint_strength": 0.7},
 }
 
