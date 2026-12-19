@@ -267,6 +267,11 @@ class Poi(BaseModel):
     flatten: bool = False                                     # تسوية الأرض داخل المنطقة (حلبة زعيم…)
     blend_m: float = Field(30.0, ge=1)
     notes: str = ""
+    # أعداء فرديون (kind="enemy"): النوع، العدد داخل المنطقة، مدى الدورية، واتجاه النظر
+    enemy_type: str = ""
+    count: int = Field(1, ge=1, le=100)
+    patrol_m: float = Field(0.0, ge=0, le=500)
+    yaw_deg: float = Field(0.0, ge=-360, le=360)
 
 
 class PlayerModel(BaseModel):

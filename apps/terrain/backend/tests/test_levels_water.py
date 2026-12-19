@@ -79,3 +79,19 @@ def test_markers_enemy_boss_and_collision(tmp_path):
     assert t.count('groups=["enemy_spawn"]') == 1 and t.count('groups=["boss_spawn"]') == 1
     d = _doc(z.read("World_Game/Level1/terrain.glb"))
     assert d["nodes"][0]["name"] == "Terrain-col"
+
+
+def test_individual_enemies_export_type_patrol_and_yaw(tmp_path):
+    from app.schemas import Poi
+    p = _proj()
+    p.pois = [Poi(id="e1", kind="enemy", x_m=300, y_m=300, enemy_type="wolf", patrol_m=12, yaw_deg=90),
+              Poi(id="e2", kind="enemy", x_m=400, y_m=300, radius_m=25, count=5, enemy_type="bad name!")]
+    p.levels = [Level(id="a", x_m=0, y_m=0, w_m=1000, h_m=1000)]
+    out = tmp_path / "w.zip"
+    L.export_levels(p, str(out), 65, 256)
+    t = zipfile.ZipFile(out).read("World_Game/Level1/Level1.tscn").decode()
+    assert t.count('groups=["enemy_spawn"]') == 2
+    assert 'metadata/enemy_type = "wolf"' in t and 'metadata/patrol_m = 12.00' in t
+    assert 'metadata/enemy_type = "bad_name_"' in t and 'metadata/count = 5' in t
+    # yaw 90 (شرقاً): المحور الأمامي -Z يصبح +X
+    assert "Transform3D(0.00000, 0, 1.00000, 0, 1, 0, -1.00000, 0, 0.00000," in t
