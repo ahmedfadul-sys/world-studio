@@ -81,6 +81,24 @@ class Marker(BaseModel):
     label: str = Field("", max_length=60)
 
 
+class Zone(BaseModel):
+    """منطقة لعب على المسار من مسافة s0 إلى s1 (متر على امتداد المسار). تتوزع عناصرها تلقائياً وتُصدَّر عقداً + حجم Area3D."""
+    id: str = Field(..., min_length=1, max_length=40)
+    kind: Literal["enemy", "ring", "hazard", "spring", "item", "checkpoint"] = "enemy"
+    s0_m: float = Field(0, ge=0)
+    s1_m: float = Field(30, ge=0)
+    label: str = Field("", max_length=60)
+    enemy_type: str = Field("", max_length=40)                 # اسم نوع العدو في لعبتك (يُصدَّر كما هو)
+    count: int = Field(4, ge=1, le=200)
+    pattern: Literal["line", "random", "zigzag", "arc", "patrol"] = "line"
+    spread_m: float = Field(0, ge=0, le=100)                   # نصف عرض التوزيع الجانبي
+    up_m: float = Field(0, ge=-50, le=200)
+    arc_height_m: float = Field(4, ge=0, le=100)               # ارتفاع قوس النمط arc
+    patrol_m: float = Field(8, ge=0, le=100)                   # مدى الدورية (نمط patrol)
+    height_m: float = Field(6, ge=1, le=100)                   # ارتفاع حجم المنطقة (Area3D)
+    seed: int = Field(1, ge=1, le=9999)
+
+
 class DecorLayer(BaseModel):
     id: str = Field(..., min_length=1, max_length=40)
     kind: Literal["tree", "palm", "bush", "rock", "mountain", "hill", "cloud", "pillar"] = "tree"
@@ -144,6 +162,7 @@ class Stage(BaseModel):
     closed: bool = False                                   # (وضع الرسم) مسار مغلق كحلبة
     styles: dict[str, Style] = Field(default_factory=lambda: {"main": Style()})
     markers: list[Marker] = Field(default_factory=list, max_length=500)
+    zones: list[Zone] = Field(default_factory=list, max_length=300)
     decor: list[DecorLayer] = Field(default_factory=list, max_length=40)
     ground: Ground = Field(default_factory=Ground)
     sky: Sky = Field(default_factory=Sky)

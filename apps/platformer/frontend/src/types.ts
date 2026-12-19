@@ -22,6 +22,27 @@ export type MarkerKind = "start" | "goal" | "checkpoint" | "spring" | "ring" | "
 export const MARKER_LABEL: Record<MarkerKind, string> = { start: "بداية", goal: "نهاية", checkpoint: "نقطة حفظ", spring: "نابض", ring: "حلقات/عملات", enemy: "عدو", hazard: "خطر", item: "عنصر" };
 export const MARKER_COLOR: Record<MarkerKind, number> = { start: 0x2ecc71, goal: 0xe74c3c, checkpoint: 0x3498db, spring: 0xf1c40f, ring: 0xffd54a, enemy: 0xc0392b, hazard: 0xe67e22, item: 0x9b59b6 };
 export interface Marker { id: string; kind: MarkerKind; piece: string; t: number; lateral_m: number; up_m: number; label: string }
+export type ZoneKind = "enemy" | "ring" | "hazard" | "spring" | "item" | "checkpoint";
+export type ZonePattern = "line" | "random" | "zigzag" | "arc" | "patrol";
+export const ZONE_LABEL: Record<ZoneKind, string> = { enemy: "أعداء", ring: "حلقات/عملات", hazard: "أخطار (أشواك…)", spring: "نوابض", item: "عناصر وصناديق", checkpoint: "نقاط حفظ" };
+export const ZONE_COLOR: Record<ZoneKind, string> = { enemy: "#e5484d", ring: "#f5c518", hazard: "#f08c2b", spring: "#d6e84a", item: "#a66bf0", checkpoint: "#3fa9f5" };
+export const PATTERN_LABEL: Record<ZonePattern, string> = { line: "صف على المسار", random: "عشوائي (ثابت)", zigzag: "متعرّج", arc: "قوس (فوق قفزة)", patrol: "دورية" };
+export interface Zone {
+  id: string; kind: ZoneKind; s0_m: number; s1_m: number; label: string; enemy_type: string; count: number; pattern: ZonePattern;
+  spread_m: number; up_m: number; arc_height_m: number; patrol_m: number; height_m: number; seed: number;
+}
+export interface ZoneWorld { id: string; kind: ZoneKind; label: string; enemy_type: string; pattern: ZonePattern; s0: number; s1: number; count: number; outside: boolean; skipped: number;
+  items: { pos: number[]; forward: number[]; up: number[]; patrol_m: number }[] }
+/** افتراضات لكل نوع: النمط وعدد العناصر لكل متر. */
+export function defaultZone(kind: ZoneKind, id: string, s0: number, s1: number): Zone {
+  const len = Math.abs(s1 - s0);
+  const d: Record<ZoneKind, Partial<Zone> & { per: number }> = {
+    enemy: { pattern: "patrol", spread_m: 2, per: 1 / 14 }, ring: { pattern: "line", per: 1 / 2.5 }, hazard: { pattern: "line", per: 1 / 6 },
+    spring: { pattern: "line", per: 1 / 40 }, item: { pattern: "random", spread_m: 3, per: 1 / 20 }, checkpoint: { pattern: "line", per: 1 / 80 },
+  };
+  const { per, ...rest } = d[kind];
+  return { id, kind, s0_m: Math.min(s0, s1), s1_m: Math.max(s0, s1), label: "", enemy_type: "", count: Math.max(1, Math.min(200, Math.round(len * per))), pattern: "line", spread_m: 0, up_m: kind === "ring" ? 1.2 : 0, arc_height_m: 4, patrol_m: 8, height_m: 6, seed: 1, ...rest };
+}
 export type DecorKind = "tree" | "palm" | "bush" | "rock" | "mountain" | "hill" | "cloud" | "pillar";
 export const DECOR_LABEL: Record<DecorKind, string> = { tree: "أشجار صنوبر", palm: "نخيل", bush: "شجيرات", rock: "صخور", mountain: "جبال", hill: "تلال", cloud: "غيوم", pillar: "أعمدة/آثار" };
 export interface DecorLayer {
@@ -30,7 +51,7 @@ export interface DecorLayer {
 }
 export interface Ground { kind: "none" | "ground" | "sea"; surface: Surface; color_a: string; color_b: string; tile_m: number; level_m: number | null; margin_m: number; alpha: number }
 export interface Sky { top: string; horizon: string; fog_color: string; fog_density: number; sun_elevation_deg: number; sun_azimuth_deg: number; sun_color: string; sun_energy: number; ambient: number }
-export interface Stage { name: string; mode: "pieces" | "spline"; points: Point[]; closed: boolean; pieces: Piece[]; styles: Record<string, Style>; markers: Marker[]; decor: DecorLayer[]; ground: Ground; sky: Sky }
+export interface Stage { name: string; mode: "pieces" | "spline"; points: Point[]; closed: boolean; pieces: Piece[]; styles: Record<string, Style>; markers: Marker[]; zones: Zone[]; decor: DecorLayer[]; ground: Ground; sky: Sky }
 
 export interface MatPayload { key: string; meta: { style: string; part: string; surface: Surface; a: string; b: string; tile: number; rough: number; alpha?: number }; pos: string; normal: string; uv: string; idx: string; n: number; tris: number }
 export interface DecorPayload { id: string; kind: DecorKind; pos: string; color: string; idx: string; n: number; count: number }
@@ -38,7 +59,7 @@ export interface Samples { pos: number[][]; f: number[][]; u: number[][]; r: num
 export interface MarkerWorld { id: string; kind: MarkerKind; label: string; piece: string; pos: number[]; forward: number[]; up: number[] }
 export interface Crossing { x: number; z: number; y1: number; y2: number; dy: number; need: number; bad: boolean }
 export interface Preview {
-  crossings: Crossing[]; materials: MatPayload[]; decor: DecorPayload[]; samples: Samples; markers: MarkerWorld[]; ground_y: number; warnings: string[];
+  crossings: Crossing[]; materials: MatPayload[]; decor: DecorPayload[]; samples: Samples; markers: MarkerWorld[]; zones: ZoneWorld[]; ground_y: number; warnings: string[];
   stats: { length_m: number; track_tris: number; decor_tris: number; samples: number; bbox_min: number[]; bbox_max: number[] };
 }
 

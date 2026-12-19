@@ -159,9 +159,44 @@ func _v(a: Array) -> Vector3:
 '''
 
 
-def tscn(stage: Stage, has_bg: bool, start: dict | None, markers: list[dict], size_m: float) -> str:
+def _basis(f, u):
+    f, u = np.array(f), np.array(u)
+    r = np.cross(f, u); r /= np.linalg.norm(r) or 1
+    return (f[0], u[0], r[0], f[1], u[1], r[1], f[2], u[2], r[2])
+
+
+def _safe(s: str, default: str = "n") -> str:
+    return "".join(c if c.isalnum() or c == "_" else "_" for c in s) or default
+
+
+def zone_nodes(zones: list[dict]) -> tuple[list[str], list[str]]:
+    """(sub_resources, nodes) لعقدة Zones: لكل منطقة Area3D بصناديق تتبع المسار (group zone_<النوع>) وتحتها Marker3D لكل عنصر (group spawn_<النوع>)."""
+    subs: list[str] = []
+    nodes = ['[node name="Zones" type="Node3D" parent="."]', ""]
+    for z in zones:
+        if z["outside"]:
+            continue
+        zn = "Zone_" + _safe(z["id"])
+        nodes += [f'[node name="{zn}" type="Area3D" parent="Zones" groups=["zone_{z["kind"]}"]]', f'metadata/kind = "{z["kind"]}"', f'metadata/label = "{z["label"]}"',
+                  f'metadata/enemy_type = "{z["enemy_type"]}"', f'metadata/pattern = "{z["pattern"]}"', f"metadata/s0 = {z['s0']:.2f}", f"metadata/s1 = {z['s1']:.2f}", ""]
+        for i, c in enumerate(z["chunks"]):
+            rid = f"zbox_{_safe(z['id'])}_{i}"
+            subs += [f'[sub_resource type="BoxShape3D" id="{rid}"]', f"size = Vector3({c['size'][0]:.2f}, {c['size'][1]:.2f}, {c['size'][2]:.2f})", ""]
+            p = c["pos"]
+            nodes += [f'[node name="Box{i}" type="CollisionShape3D" parent="Zones/{zn}"]', f"transform = Transform3D({', '.join(f'{v:.5f}' for v in _basis(c['forward'], c['up']))}, {p[0]:.3f}, {p[1]:.3f}, {p[2]:.3f})",
+                      f'shape = SubResource("{rid}")', ""]
+        for i, it in enumerate(z["items"]):
+            p = it["pos"]
+            nodes += [f'[node name="{_safe(z["kind"])}{i + 1}" type="Marker3D" parent="Zones/{zn}" groups=["spawn_{z["kind"]}"]]',
+                      f"transform = Transform3D({', '.join(f'{v:.5f}' for v in _basis(it['forward'], it['up']))}, {p[0]:.3f}, {p[1]:.3f}, {p[2]:.3f})",
+                      f'metadata/kind = "{z["kind"]}"', f'metadata/enemy_type = "{z["enemy_type"]}"', f"metadata/patrol_m = {it['patrol_m']:.2f}", ""]
+    return subs, nodes
+
+
+def tscn(stage: Stage, has_bg: bool, start: dict | None, markers: list[dict], size_m: float, zones: list[dict] | None = None) -> str:
     name, sk = stage.name, stage.sky
-    n_ext = 3 + (1 if has_bg else 0)
+    zsubs, znodes = zone_nodes(zones or [])
+    n_ext = 3 + (1 if has_bg else 0) + len([s for s in zsubs if s.startswith("[sub_resource")])
     rows = ", ".join(f"{v:.5f}" for v in sun_rows(sk.sun_azimuth_deg, sk.sun_elevation_deg))
     out = [f'[gd_scene load_steps={n_ext + 3} format=3]', "",
            f'[ext_resource type="PackedScene" path="res://{ROOT}/{name}/stage.glb" id="1_track"]',
@@ -174,6 +209,7 @@ def tscn(stage: Stage, has_bg: bool, start: dict | None, markers: list[dict], si
             '[sub_resource type="Sky" id="sky"]', 'sky_material = SubResource("sky_mat")', "",
             '[sub_resource type="Environment" id="env"]', "background_mode = 2", 'sky = SubResource("sky")', "ambient_light_source = 3", f"ambient_light_energy = {sk.ambient:.3f}",
             "reflected_light_source = 2", "tonemap_mode = 2", "fog_enabled = true", f"fog_light_color = {_col(sk.fog_color)}", f"fog_density = {sk.fog_density:.6f}", "fog_sky_affect = 0.4", "",
+            *zsubs,
             f'[node name="{name}" type="Node3D"]', 'script = ExtResource("2_script")', "",
             '[node name="Track" parent="." instance=ExtResource("1_track")]', ""]
     if has_bg:
@@ -189,6 +225,7 @@ def tscn(stage: Stage, has_bg: bool, start: dict | None, markers: list[dict], si
         safe = "".join(c if c.isalnum() or c == "_" else "_" for c in m["id"]) or "m"
         out += [f'[node name="{safe}" type="Marker3D" parent="Markers"]', f"transform = Transform3D({', '.join(f'{v:.5f}' for v in basis)}, {p[0]:.3f}, {p[1]:.3f}, {p[2]:.3f})",
                 f'metadata/kind = "{m["kind"]}"', f'metadata/label = "{m["label"]}"', ""]
+    out += znodes
     if start is not None:
         p = start["pos"]
         out += ['[node name="PlayerStart" type="Marker3D" parent="."]', f"transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, {p[0]:.3f}, {p[1] + 1.0:.3f}, {p[2]:.3f})", ""]
@@ -207,7 +244,7 @@ def export_zip(stage: Stage) -> bytes:
     pieces = [{"id": p.id, "name": p.name, "kind": p.kind, "style": p.style} for p in stage.segs()]
     start = next((m for m in b["markers"] if m["kind"] == "start"), None) or {"pos": [float(x) for x in cl["pos"][0]]}
     meta = {"format": 1, "name": stage.name, "coordinate_system": "Y up, metres; the path starts at the origin heading +X; right = forward x up",
-            "path": path, "pieces": pieces, "markers": b["markers"], "ground_y": b["ground_y"], "stats": b["stats"], "kill_y": b["ground_y"] - 20.0, "start": start}
+            "path": path, "pieces": pieces, "markers": b["markers"], "zones": [{k: v for k, v in z.items() if k != "chunks"} for z in b["zones"]], "ground_y": b["ground_y"], "stats": b["stats"], "kill_y": b["ground_y"] - 20.0, "start": start}
     size_m = float(max(np.ptp(cl["pos"][:, 0]), np.ptp(cl["pos"][:, 2]), 100.0))
     base = f"{ROOT}/{stage.name}"
     bg = background_glb(b, stage)
@@ -218,12 +255,14 @@ def export_zip(stage: Stage) -> bytes:
             z.writestr(f"{base}/background.glb", bg)
         z.writestr(f"{base}/stage.json", json.dumps(meta, ensure_ascii=False, separators=(",", ":")))
         z.writestr(f"{base}/stage_loader.gd", LOADER_GD)
-        z.writestr(f"{base}/{stage.name}.tscn", tscn(stage, bool(bg), start, b["markers"], size_m))
+        z.writestr(f"{base}/{stage.name}.tscn", tscn(stage, bool(bg), start, b["markers"], size_m, b["zones"]))
         z.writestr(f"{base}/stage_source.json", stage.model_dump_json(indent=1))
         z.writestr(f"{ROOT}/README.txt",
                    "انسخ مجلد World_Game إلى مشروع Godot (بجوار project.godot) ثم افتح platformer/<الاسم>/<الاسم>.tscn.\n"
                    "المسار والتصادم والسماء والضوء والخلفية جاهزة. لا يوجد لاعب: استعمل متحكمك الخاص وضعه عند PlayerStart.\n"
                    "عقدة الجذر (stage_loader.gd) توفّر: path_point(s) و closest_s(pos) و path_length() لمتابعة اللاعب على المسار، و data (محتوى stage.json).\n"
                    "العلامات (Marker3D، محور X المحلي = اتجاه المسار، Y = أعلى) تحت Markers وفيها metadata/kind = start|goal|checkpoint|spring|ring|enemy|hazard|item.\n"
+                   "المناطق: عقدة Zones تحتها Area3D لكل منطقة (مجموعة zone_enemy|zone_ring|…، بيانات kind/label/enemy_type/s0/s1)، وتحتها Marker3D لكل عنصر موزَّع\n"
+                   "(مجموعة spawn_enemy|spawn_ring|…، وبيانات enemy_type وpatrol_m). اربط spawn_* بأعدائك وعملاتك، واستعمل Area3D كمشغّل نشاط/تفعيل.\n"
                    "stage_source.json هو ملف المشروع: افتحه في أداة «منصات ثلاثية» لتعديل المرحلة.\n")
     return buf.getvalue()
