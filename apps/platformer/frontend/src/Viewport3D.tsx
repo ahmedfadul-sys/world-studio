@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { textureUrl } from "./api";
-import { MARKER_COLOR, type Preview, type Stage } from "./types";
+import { MARKER_COLOR, ZONE_COLOR, type Preview, type Stage } from "./types";
 
 const b64 = (s: string) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
 const f32 = (s: string) => new Float32Array(b64(s));
@@ -185,6 +185,22 @@ export default function Viewport3D({ preview, stage, selIndex, mode, apiRef, onS
       const u = new THREE.Vector3(...mk.up), f = new THREE.Vector3(...mk.forward), r = new THREE.Vector3().crossVectors(f, u);
       grp.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(f, u, r)); grp.position.set(mk.pos[0], mk.pos[1], mk.pos[2]);
       g.add(grp);
+    }
+    for (const z of preview.zones ?? []) {                                          // مناطق اللعب: عنصر لكل موضع موزَّع
+      const col = new THREE.Color(ZONE_COLOR[z.kind]); const mat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.4, roughness: 0.5 });
+      for (const it of z.items) {
+        const grp = new THREE.Group();
+        const mesh = z.kind === "ring" ? new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.16, 8, 18), mat)
+          : z.kind === "enemy" ? new THREE.Mesh(new THREE.SphereGeometry(0.85, 14, 10), mat)
+          : z.kind === "hazard" ? new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.3, 6), mat)
+          : z.kind === "spring" ? new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.6, 12), mat)
+          : z.kind === "item" ? new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), mat)
+          : new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 4, 8), mat);
+        mesh.position.y = z.kind === "ring" ? 0.9 : z.kind === "checkpoint" ? 2 : 0.8; if (z.kind === "ring") mesh.rotation.y = Math.PI / 2; grp.add(mesh);
+        if (z.kind === "enemy" && it.patrol_m > 0) { const bar = new THREE.Mesh(new THREE.BoxGeometry(it.patrol_m, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55 })); bar.position.y = 0.1; grp.add(bar); }
+        const u = new THREE.Vector3(...(it.up as [number, number, number])), f = new THREE.Vector3(...(it.forward as [number, number, number])), r = new THREE.Vector3().crossVectors(f, u);
+        grp.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(f, u, r)); grp.position.set(it.pos[0], it.pos[1], it.pos[2]); g.add(grp);
+      }
     }
     const bb = preview.stats;
     st.bbox = new THREE.Box3(new THREE.Vector3(...bb.bbox_min).addScalar(-10), new THREE.Vector3(...bb.bbox_max).addScalar(10));

@@ -4,13 +4,13 @@ import PlanEditor from "./PlanEditor";
 import PlanView from "./PlanView";
 import Viewport3D, { type Mode, type ViewApi } from "./Viewport3D";
 import {
-  DECOR_LABEL, KIND_ICON, KIND_LABEL, MARKER_LABEL, SURFACES, defaultPiece,
-  type DecorKind, type DecorLayer, type Marker, type MarkerKind, type Piece, type Point, type PieceKind, type Preview, type Stage, type Style,
+  DECOR_LABEL, KIND_ICON, KIND_LABEL, MARKER_LABEL, PATTERN_LABEL, SURFACES, ZONE_COLOR, ZONE_LABEL, defaultPiece, defaultZone,
+  type DecorKind, type DecorLayer, type Marker, type Zone, type ZoneKind, type ZonePattern, type MarkerKind, type Piece, type Point, type PieceKind, type Preview, type Stage, type Style,
 } from "./types";
 
 const KEY = "pf_stage_v1";
-type Tab = "path" | "style" | "bg" | "marks" | "file";
-const TABS: [Tab, string][] = [["path", "المسار"], ["style", "الأنماط"], ["bg", "الخلفية"], ["marks", "العلامات"], ["file", "الملف"]];
+type Tab = "path" | "zones" | "style" | "bg" | "marks" | "file";
+const TABS: [Tab, string][] = [["path", "المسار"], ["zones", "المناطق"], ["style", "الأنماط"], ["bg", "الخلفية"], ["marks", "العلامات"], ["file", "الملف"]];
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="field"><span>{label}</span>{children}</label>; }
 function Num({ value, onChange, min, max, step = 1 }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number }) {
@@ -32,6 +32,8 @@ export default function App() {
   const [styleSel, setStyleSel] = useState("main");
   const [decorSel, setDecorSel] = useState<string | null>(null);
   const [markSel, setMarkSel] = useState<string | null>(null);
+  const [zoneSel, setZoneSel] = useState<string | null>(null);
+  const [zoneKind, setZoneKind] = useState<ZoneKind>("enemy");
   const [mode, setMode] = useState<Mode>("orbit");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,15 +60,22 @@ export default function App() {
   const edit = useCallback((fn: (s: Stage) => void) => {
     setStageRaw((cur) => {
       if (!cur) return cur;
-      hist.current.push(JSON.stringify(cur)); if (hist.current.length > 80) hist.current.shift();
+      hist.current.push(JSON.stringify(cur)); if (hist.current.length > 80) hist.current.shift(); redoStack.current = [];
       const n = structuredClone(cur); fn(n); return n;
     });
   }, []);
-  const undo = useCallback(() => { const h = hist.current.pop(); if (h) setStageRaw(JSON.parse(h)); }, []);
+  const redoStack = useRef<string[]>([]);
+  const cur = useRef<Stage | null>(null);
+  const undo = useCallback(() => { const h = hist.current.pop(); if (h) { if (cur.current) redoStack.current.push(JSON.stringify(cur.current)); setStageRaw(JSON.parse(h)); } }, []);
+  const redo = useCallback(() => { const h = redoStack.current.pop(); if (h) { if (cur.current) hist.current.push(JSON.stringify(cur.current)); setStageRaw(JSON.parse(h)); } }, []);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).matches("input,select")) { e.preventDefault(); undo(); } };
+    const k = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).matches("input,select,textarea") || !(e.ctrlKey || e.metaKey)) return;
+      const z = e.key.toLowerCase();
+      if (z === "z" && !e.shiftKey) { e.preventDefault(); undo(); } else if ((z === "z" && e.shiftKey) || z === "y") { e.preventDefault(); redo(); }
+    };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
-  }, [undo]);
+  }, [undo, redo]);
   const delRef = useRef<() => void>(() => {});
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if ((e.key === "Delete" || e.key === "Backspace") && !(e.target as HTMLElement).matches("input,select,textarea")) delRef.current(); };
@@ -74,6 +83,7 @@ export default function App() {
   }, []);
 
   // معاينة من الخادم (مصدر واحد للهندسة) بعد تأخير قصير
+  cur.current = stage;
   const key = useMemo(() => (stage ? JSON.stringify(stage) : ""), [stage]);
   useEffect(() => {
     if (!stage) return;
@@ -110,13 +120,36 @@ export default function App() {
   const segIds: [string, string][] = spline ? stage.points.map((p, i) => [p.id, p.name || `نقطة ${i + 1}`]) : stage.pieces.map((p, i) => [p.id, p.name || `${KIND_LABEL[p.kind]} ${i + 1}`]);
   const pt = stage.points.find((p) => p.id === selPt) as Point | undefined;
   const live = (fn: (s: Stage) => void) => setStageRaw((cur) => { if (!cur) return cur; const n = structuredClone(cur); fn(n); return n; });
-  const begin = () => { hist.current.push(key); if (hist.current.length > 80) hist.current.shift(); };
+  const begin = () => { hist.current.push(key); if (hist.current.length > 80) hist.current.shift(); redoStack.current = []; };
   const addPoint = (x: number, z: number, y: number, after: number | null) => edit((s) => {
     const base = s.points[after ?? s.points.length - 1];
     const np: Point = { id: uid("pt", s.points.map((p) => p.id)), name: "", x, z, y, width_m: base?.width_m ?? 10, bank_deg: 0, style: base?.style ?? "main", gap_after: false, loop: false, loop_radius_m: 12, loop_shift_m: 0, loop_style: "" };
     s.points.splice(after === null ? s.points.length : after + 1, 0, np); setSelPt(np.id);
   });
   delRef.current = () => { if (stage.mode === "spline" && selPt) delPt(); };
+  /** قطع جاهزة: تُلحَق بنهاية المسار باتجاه آخر مقطع (أو +X إن لم يوجد). */
+  const stamp = (kind: "straight" | "s" | "uturn" | "jump" | "loop" | "ramp" | "bank") => edit((s) => {
+    const P = s.points;
+    const mk = (x: number, z: number, y: number, patch: Partial<Point> = {}): Point => {
+      const b = P[P.length - 1];
+      return { id: uid("pt", P.map((p) => p.id)), name: "", x, z, y, width_m: b?.width_m ?? 10, bank_deg: 0, style: b?.style ?? "main", gap_after: false, loop: false, loop_radius_m: 12, loop_shift_m: 0, loop_style: "", ...patch };
+    };
+    if (!P.length) P.push(mk(0, 0, 0));
+    const L = P[P.length - 1];
+    let dx = 1, dz = 0;
+    if (P.length >= 2) { const q = P[P.length - 2], n = Math.hypot(L.x - q.x, L.z - q.z) || 1; dx = (L.x - q.x) / n; dz = (L.z - q.z) / n; }
+    const rx = -dz, rz = dx, ox = L.x, oz = L.z;
+    const push = (f: number, r: number, dy = 0, patch: Partial<Point> = {}) => {
+      const np = mk(ox + dx * f + rx * r, oz + dz * f + rz * r, P[P.length - 1].y + dy, patch); P.push(np); setSelPt(np.id);
+    };
+    if (kind === "straight") push(40, 0);
+    else if (kind === "s") { push(25, 0); push(50, 14); push(75, 14); push(100, 0); }
+    else if (kind === "uturn") { push(25, 0); push(45, 22); push(25, 44); push(0, 44); }
+    else if (kind === "jump") { P[P.length - 1].gap_after = true; push(26, 0, 1.5); push(46, 0, 1.5); }
+    else if (kind === "loop") { push(30, 0, 0, { loop: true, loop_radius_m: 14, loop_style: s.styles.loop ? "loop" : "" }); push(60, 0); }
+    else if (kind === "ramp") { push(30, 0, 8); push(50, 0, 8); }
+    else if (kind === "bank") { push(25, 0, 0, { bank_deg: 18 }); push(50, 18, 0, { bank_deg: 18 }); push(75, 36, 0, { bank_deg: 0 }); }
+  });
   const updPt = (patch: Partial<Point>) => edit((s) => { const p = s.points.find((q) => q.id === selPt); if (p) Object.assign(p, patch); });
   const delPt = () => edit((s) => { const i = s.points.findIndex((p) => p.id === selPt); if (i < 0) return; s.points.splice(i, 1); s.markers = s.markers.filter((m) => s.points.some((p) => p.id === m.piece)); setSelPt(s.points[Math.min(i, s.points.length - 1)]?.id ?? null); });
   const switchPath = async (m: "pieces" | "spline") => { if (m === stage.mode) return; edit((s) => { s.mode = m; s.markers = []; }); setSelPt(null); setSel(null); if (m === "spline") setLayout("split"); };
@@ -144,6 +177,14 @@ export default function App() {
           {preview?.warnings.map((w, i) => <div className="warn" key={i}>{w}</div>)}
 
           {tab === "path" && <>
+            {spline && <>
+              <div className="row"><button onClick={undo} title="Ctrl+Z">↶ تراجع</button><button onClick={redo} title="Ctrl+Shift+Z">↷ إعادة</button><span className="mute">{m ? `طول المسار ${m.length_m.toFixed(0)} م` : ""}</span></div>
+              <h3>قطع جاهزة (تُلحَق بنهاية المسار)</h3>
+              <div className="adds">
+                <button onClick={() => stamp("straight")}>مستقيم</button><button onClick={() => stamp("s")}>منحنى S</button><button onClick={() => stamp("uturn")}>دوران U</button>
+                <button onClick={() => stamp("jump")}>فجوة قفز</button><button onClick={() => stamp("loop")}>حلقة</button><button onClick={() => stamp("ramp")}>منحدر صاعد</button><button onClick={() => stamp("bank")}>منعطف مائل</button>
+              </div>
+            </>}
             <div className="seg wide"><button className={!spline ? "on" : ""} onClick={() => switchPath("pieces")}>تركيب بالقطع</button><button className={spline ? "on" : ""} onClick={() => switchPath("spline")}>رسم 2D بالنقاط</button></div>
             {spline ? <>
               <h2>رسم المسار على اللوحة</h2>
@@ -289,6 +330,40 @@ export default function App() {
               </div>; })()}
           </>}
 
+          {tab === "zones" && <>
+            <h2>مناطق اللعب</h2>
+            {!spline ? <>
+              <p className="hint">ارسم المناطق مباشرة على المخطط ثنائي الأبعاد: اسحب على المسار لتحديد موضع الأعداء أو العملات… حوّل المسار إلى نقاط أولاً.</p>
+              <button onClick={() => switchPath("spline")}>تحويل إلى رسم 2D</button>
+            </> : <>
+              <p className="hint">اختر النوع ثم <b>اسحب على المسار في المخطط</b> لإنشاء منطقة. اسحب طرفيها لتغيير الطول. العدد والنمط يُضبطان هنا.</p>
+              <div className="adds">{(Object.keys(ZONE_LABEL) as ZoneKind[]).map((k) => <button key={k} className={zoneKind === k ? "on" : ""} style={{ borderColor: ZONE_COLOR[k] }} onClick={() => setZoneKind(k)}>{ZONE_LABEL[k]}</button>)}</div>
+            </>}
+            <ol className="plist">{stage.zones.map((z) => <li key={z.id} className={z.id === zoneSel ? "on" : ""} onClick={() => setZoneSel(z.id)}><b style={{ color: ZONE_COLOR[z.kind] }}>{ZONE_LABEL[z.kind]}{z.label ? ` · ${z.label}` : ""}</b><em>{Math.round(z.s0_m)}–{Math.round(z.s1_m)}م · ×{z.count}</em></li>)}</ol>
+            {!stage.zones.length && spline && <p className="mute">لا مناطق بعد — اسحب على المسار.</p>}
+            {(() => { const z = stage.zones.find((q) => q.id === zoneSel); if (!z) return null; const u = (patch: Partial<Zone>) => edit((s) => { Object.assign(s.zones.find((q) => q.id === zoneSel)!, patch); });
+              const len = m?.length_m ?? 0;
+              return <div className="editor">
+                <div className="row">
+                  <button onClick={() => edit((s) => { const c = { ...z, id: uid("z", s.zones.map((q) => q.id)), s0_m: Math.min(len, z.s1_m + 4), s1_m: Math.min(len, z.s1_m + 4 + (z.s1_m - z.s0_m)) }; s.zones.push(c); setZoneSel(c.id); })}>نسخ</button>
+                  <button className="danger" onClick={() => edit((s) => { s.zones = s.zones.filter((q) => q.id !== zoneSel); setZoneSel(null); })}>حذف</button>
+                </div>
+                <Field label="النوع"><Sel value={z.kind} onChange={(v) => u({ kind: v })} options={(Object.keys(ZONE_LABEL) as ZoneKind[]).map((k) => [k, ZONE_LABEL[k]] as [ZoneKind, string])} /></Field>
+                <Field label="وسم"><input value={z.label} onChange={(e) => u({ label: e.target.value })} /></Field>
+                {z.kind === "enemy" && <Field label="نوع العدو (اسم لمشهدك)"><input value={z.enemy_type} placeholder="crab" onChange={(e) => u({ enemy_type: e.target.value.replace(/[^A-Za-z0-9_-]/g, "_") })} /></Field>}
+                <Field label="من (م على المسار)"><Num value={z.s0_m} min={0} max={Math.max(len, 1)} step={1} onChange={(v) => u({ s0_m: Math.min(v, z.s1_m - 1) })} /></Field>
+                <Field label="إلى (م)"><Num value={z.s1_m} min={0} max={Math.max(len, 1)} step={1} onChange={(v) => u({ s1_m: Math.max(v, z.s0_m + 1) })} /></Field>
+                <Field label="العدد"><Num value={z.count} min={1} max={200} step={1} onChange={(v) => u({ count: Math.round(v) })} /></Field>
+                <Field label="النمط"><Sel<ZonePattern> value={z.pattern} onChange={(v) => u({ pattern: v })} options={(Object.keys(PATTERN_LABEL) as ZonePattern[]).map((k) => [k, PATTERN_LABEL[k]] as [ZonePattern, string])} /></Field>
+                <Field label="انتشار عرضي (م)"><Num value={z.spread_m} min={0} max={30} step={0.5} onChange={(v) => u({ spread_m: v })} /></Field>
+                <Field label="ارتفاع عن السطح (م)"><Num value={z.up_m} min={-5} max={50} step={0.5} onChange={(v) => u({ up_m: v })} /></Field>
+                {z.pattern === "arc" && <Field label="ارتفاع القوس (م)"><Num value={z.arc_height_m} min={0} max={30} step={0.5} onChange={(v) => u({ arc_height_m: v })} /></Field>}
+                {z.pattern === "patrol" && <Field label="مدى الدورية (م)"><Num value={z.patrol_m} min={1} max={60} step={1} onChange={(v) => u({ patrol_m: v })} /></Field>}
+                <Field label="ارتفاع صندوق الكشف (م)"><Num value={z.height_m} min={1} max={60} step={1} onChange={(v) => u({ height_m: v })} /></Field>
+                <Field label="بذرة"><Num value={z.seed} min={1} max={9999} step={1} onChange={(v) => u({ seed: Math.round(v) })} /></Field>
+              </div>; })()}
+          </>}
+
           {tab === "marks" && <>
             <h2>علامات المرحلة</h2>
             <p className="hint">تُصدَّر كعقد Marker3D (بداية، نهاية، نقاط حفظ، نوابض، عناصر…) تضع عندها كائنات لعبتك.</p>
@@ -333,7 +408,10 @@ export default function App() {
         </div>
         <div className={`stack ${spline ? "l-" + layout : ""}`}>
           {spline && <div className="pe-wrap"><PlanEditor stage={stage} preview={preview} sel={selPt} snap={snap} onSelect={setSelPt} onBegin={begin}
-            onMove={(id, x, z) => live((s) => { const p = s.points.find((q) => q.id === id); if (p) { p.x = x; p.z = z; } })} onMoveY={(id, y) => live((s) => { const p = s.points.find((q) => q.id === id); if (p) p.y = y; })} onAdd={addPoint} /></div>}
+            onMove={(id, x, z) => live((s) => { const p = s.points.find((q) => q.id === id); if (p) { p.x = x; p.z = z; } })} onMoveY={(id, y) => live((s) => { const p = s.points.find((q) => q.id === id); if (p) p.y = y; })} onAdd={addPoint}
+            tool={tab === "zones" ? "zone" : "draw"} zoneSel={zoneSel} onZoneSelect={(id) => { setZoneSel(id); }}
+            onZoneCreate={(s0, s1) => edit((s) => { const z = defaultZone(zoneKind, uid("z", s.zones.map((q) => q.id)), s0, s1); s.zones.push(z); setZoneSel(z.id); })}
+            onZoneResize={(id, s0, s1) => live((s) => { const z = s.zones.find((q) => q.id === id); if (z) { z.s0_m = Math.min(s0, s1); z.s1_m = Math.max(s0, s1); } })} /></div>}
           <Viewport3D preview={preview} stage={stage} selIndex={selIndex} mode={mode} apiRef={api} onStats={setPerf} />
         </div>
         {showPlan && !spline && <PlanView preview={preview} selIndex={selIndex} ids={stage.pieces.map((p) => p.id)} onPick={(i) => { const p = stage.pieces[i]; if (p) { setSel(p.id); setTab("path"); } }} />}

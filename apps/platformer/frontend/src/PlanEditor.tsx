@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Preview, Stage } from "./types";
+import { ZONE_COLOR, type Preview, type Stage } from "./types";
 
 interface Props {
   stage: Stage; preview: Preview | null; sel: string | null; snap: boolean;
   onSelect: (id: string | null) => void; onBegin: () => void;
   onMove: (id: string, x: number, z: number) => void; onMoveY: (id: string, y: number) => void;
   onAdd: (x: number, z: number, y: number, afterIndex: number | null) => void;
+  tool?: "draw" | "zone"; zoneSel?: string | null;
+  onZoneSelect?: (id: string | null) => void; onZoneCreate?: (s0: number, s1: number) => void; onZoneResize?: (id: string, s0: number, s1: number) => void;
 }
 interface View { cx: number; cz: number; k: number }          // مركز العرض (م) وبكسل/م
 
 /** لوحة رسم 2D للمسار: انقر لإضافة نقطة، اسحب نقطة لتحريكها، انقر على المنحنى لإدراج نقطة، عجلة = تكبير، سحب الخلفية/الزر الأيمن = تحريك. */
-export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegin, onMove, onMoveY, onAdd }: Props) {
+export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegin, onMove, onMoveY, onAdd, tool = "draw", zoneSel = null, onZoneSelect, onZoneCreate, onZoneResize }: Props) {
   const plan = useRef<HTMLCanvasElement>(null), elev = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ cx: 0, cz: 0, k: 2 });
   const [size, setSize] = useState({ w: 600, h: 400, eh: 130 });
-  const drag = useRef<{ kind: "pt" | "pan" | "ept" | "none"; id?: string; x0: number; y0: number; moved: boolean; v0?: View } | null>(null);
+  const drag = useRef<{ kind: "pt" | "pan" | "ept" | "none" | "znew" | "zend"; id?: string; x0: number; y0: number; moved: boolean; v0?: View; s0?: number; end?: 0 | 1 } | null>(null);
+  const [ghost, setGhost] = useState<[number, number] | null>(null);
   const fitted = useRef(false);
 
   const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n) || "#888";
@@ -84,6 +87,23 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
       g.beginPath(); if (c2.bad) { g.moveTo(sx - 7, sy - 7); g.lineTo(sx + 7, sy + 7); g.moveTo(sx + 7, sy - 7); g.lineTo(sx - 7, sy + 7); } else { g.arc(sx, sy, 7, 0, 7); } g.stroke();
       g.fillStyle = g.strokeStyle; g.font = "11px sans-serif"; g.fillText(`${c2.dy.toFixed(1)}م`, sx + 9, sy - 6);
     }
+    if (sm && sm.pos.length > 1) {                                                   // مناطق اللعب: شريط ملوّن على المسار + عناصرها
+      const band = (s0: number, s1: number, col: string, w: number, alpha: number) => {
+        g.strokeStyle = col; g.globalAlpha = alpha; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); let first = true;
+        for (let n = 0; n < sm.pos.length; n++) if (sm.s[n] >= s0 && sm.s[n] <= s1) { const [sx, sy] = W2S(sm.pos[n][0], sm.pos[n][2]); first ? g.moveTo(sx, sy) : g.lineTo(sx, sy); first = false; }
+        g.stroke(); g.globalAlpha = 1;
+      };
+      for (const z of preview?.zones ?? []) {
+        const on = z.id === zoneSel, col = ZONE_COLOR[z.kind];
+        band(z.s0, z.s1, col, Math.max(10, 12 * Math.min(1.5, view.k / 2)), on ? 0.6 : 0.38);
+        g.fillStyle = col; for (const it of z.items) { const [sx, sy] = W2S(it.pos[0], it.pos[2]); g.beginPath(); g.arc(sx, sy, on ? 4 : 3, 0, 7); g.fill(); g.strokeStyle = "#111"; g.lineWidth = 1; g.stroke(); }
+        const mid = sm.s.findIndex((v) => v >= (z.s0 + z.s1) / 2);
+        if (mid >= 0) { const [sx, sy] = W2S(sm.pos[mid][0], sm.pos[mid][2]); g.fillStyle = "#fff"; g.font = "bold 11px sans-serif"; g.fillText(z.label || z.id, sx + 8, sy - 10); }
+      }
+      if (tool === "zone" && ghost) band(ghost[0], ghost[1], "#ffffff", 14, 0.55);
+      const zs = (preview?.zones ?? []).find((z) => z.id === zoneSel);
+      if (zs) for (const sv of [zs.s0, zs.s1]) { const k = Math.max(0, sm.s.findIndex((v) => v >= sv)); const [sx, sy] = W2S(sm.pos[k][0], sm.pos[k][2]); g.beginPath(); g.arc(sx, sy, 8, 0, 7); g.fillStyle = "#fff"; g.fill(); g.strokeStyle = ZONE_COLOR[zs.kind]; g.lineWidth = 3; g.stroke(); }
+    }
     pts.forEach((p, n) => {
       const [sx, sy] = W2S(p.x, p.z), on = p.id === sel, last = n === pts.length - 1;
       g.beginPath(); g.arc(sx, sy, on ? 9 : 7, 0, 7); g.fillStyle = on ? "#ffe066" : n === 0 ? "#2ecc71" : last ? "#e74c3c" : "#ffffff"; g.fill(); g.lineWidth = 2; g.strokeStyle = "#111"; g.stroke();
@@ -92,7 +112,7 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
       if (p.gap_after && n < pts.length - 1) { const [nx, ny] = W2S(pts[n + 1].x, pts[n + 1].z); g.fillStyle = css("--mute"); g.font = "11px sans-serif"; g.fillText("فجوة", (sx + nx) / 2 + 4, (sy + ny) / 2 - 4); }
     });
     if (!pts.length) { g.fillStyle = css("--text"); g.font = "15px sans-serif"; g.textAlign = "center"; g.fillText("انقر لوضع نقاط المسار بالترتيب من البداية إلى النهاية", size.w / 2, size.h / 2); g.textAlign = "left"; }
-  }, [stage, preview, sel, view, size, W2S, S2W]);
+  }, [stage, preview, sel, view, size, W2S, S2W, tool, zoneSel, ghost]);
 
   // قطاع الارتفاع (قابل للسحب رأسياً)
   const ePos = useCallback(() => {
@@ -111,27 +131,59 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
     const e = ePos(); g.fillStyle = css("--mute"); g.font = "11px sans-serif"; if (!e) { g.fillText("الارتفاع: يظهر عند وجود نقطتين أو أكثر", 12, 22); return; }
     g.fillText(`قطاع الارتفاع — اسحب النقاط رأسياً · ${e.y0.toFixed(0)} إلى ${e.y1.toFixed(0)} م`, 12, 12);
     g.strokeStyle = "#47c98a"; g.lineWidth = 2; g.beginPath(); e.sm.pos.forEach((p, n) => { const x = e.X(e.sm.s[n]), y = e.Y(p[1]); n ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+    for (const z of preview?.zones ?? []) { g.fillStyle = ZONE_COLOR[z.kind]; g.globalAlpha = z.id === zoneSel ? 0.9 : 0.55; g.fillRect(e.X(z.s0), size.eh - 9, Math.max(2, e.X(z.s1) - e.X(z.s0)), 7); g.globalAlpha = 1; }
     stage.points.forEach((p, i) => { g.beginPath(); g.arc(e.X(e.px[i]), e.Y(p.y), p.id === sel ? 8 : 6, 0, 7); g.fillStyle = p.id === sel ? "#ffe066" : "#fff"; g.fill(); g.strokeStyle = "#111"; g.lineWidth = 2; g.stroke(); });
-  }, [ePos, stage.points, sel, size]);
+  }, [ePos, stage.points, sel, size, preview, zoneSel]);
 
   const pointAt = (sx: number, sy: number) => { let best = 14 * 14, id: string | null = null; for (const p of stage.points) { const [px, py] = W2S(p.x, p.z), d = (px - sx) ** 2 + (py - sy) ** 2; if (d < best) { best = d; id = p.id; } } return id; };
   const rel = (e: React.PointerEvent, el: HTMLCanvasElement) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const snapV = (v: number) => (snap ? Math.round(v / 5) * 5 : v);
 
+  /** أقرب عيّنة على المسار لنقطة شاشة (ضمن tol بكسل) → المسافة s على المسار. */
+  const sAt = (sx: number, sy: number, tol = 26) => {
+    const sm = preview?.samples; if (!sm || sm.pos.length < 2) return null;
+    let best = tol * tol, bs: number | null = null; sm.pos.forEach((p, i) => { const [px, py] = W2S(p[0], p[2]), q = (px - sx) ** 2 + (py - sy) ** 2; if (q < best) { best = q; bs = sm.s[i]; } });
+    return bs;
+  };
+  const zoneAt = (s: number) => (preview?.zones ?? []).find((z) => s >= z.s0 - 0.5 && s <= z.s1 + 0.5)?.id ?? null;
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const [sx, sy] = rel(e, e.currentTarget); e.currentTarget.setPointerCapture(e.pointerId);
     if (e.button === 1 || e.button === 2) { drag.current = { kind: "pan", x0: sx, y0: sy, moved: true, v0: view }; return; }
+    if (tool === "zone") {
+      const sm = preview?.samples, zs = (preview?.zones ?? []).find((z) => z.id === zoneSel);
+      if (zs && sm) for (const end of [0, 1] as const) {                                         // مقبضا طرفي المنطقة المحددة
+        const sv = end ? zs.s1 : zs.s0, k = Math.max(0, sm.s.findIndex((v) => v >= sv)), [px, py] = W2S(sm.pos[k][0], sm.pos[k][2]);
+        if ((px - sx) ** 2 + (py - sy) ** 2 < 12 * 12) { onBegin(); drag.current = { kind: "zend", id: zs.id, end, x0: sx, y0: sy, moved: false }; return; }
+      }
+      const s = sAt(sx, sy);
+      if (s === null) { drag.current = { kind: "none", x0: sx, y0: sy, moved: false, v0: view }; return; }
+      drag.current = { kind: "znew", x0: sx, y0: sy, moved: false, s0: s }; return;
+    }
     const id = pointAt(sx, sy);
     if (id) { onSelect(id); onBegin(); drag.current = { kind: "pt", id, x0: sx, y0: sy, moved: false }; } else drag.current = { kind: "none", x0: sx, y0: sy, moved: false, v0: view };
   };
   const moveP = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current; if (!d) return; const [sx, sy] = rel(e, e.currentTarget);
     if (Math.hypot(sx - d.x0, sy - d.y0) > 4) d.moved = true;
+    if (d.kind === "znew") { const s = sAt(sx, sy, 80); if (s !== null && d.moved) setGhost([Math.min(d.s0!, s), Math.max(d.s0!, s)]); return; }
+    if (d.kind === "zend") {
+      const s = sAt(sx, sy, 120), zs = (preview?.zones ?? []).find((z) => z.id === d.id); if (s === null || !zs) return;
+      const a = d.end ? zs.s0 : s, b = d.end ? s : zs.s1; onZoneResize?.(d.id!, Math.min(a, b), Math.max(a, b)); return;
+    }
     if (d.kind === "pt" && d.moved) { const [x, z] = S2W(sx, sy); onMove(d.id!, snapV(x), snapV(z)); }
     else if ((d.kind === "pan" || (d.kind === "none" && d.moved)) && d.v0) setView({ ...d.v0, cx: d.v0.cx - (sx - d.x0) / d.v0.k, cz: d.v0.cz - (sy - d.y0) / d.v0.k });
   };
   const up = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const d = drag.current; drag.current = null; if (!d || d.kind !== "none" || d.moved) return;
+    const d = drag.current; drag.current = null; setGhost(null);
+    if (d?.kind === "znew") {
+      const [sx, sy] = rel(e, e.currentTarget), s = sAt(sx, sy, 80);
+      if (d.moved && s !== null && Math.abs(s - d.s0!) >= 3) onZoneCreate?.(Math.min(d.s0!, s), Math.max(d.s0!, s));
+      else if (!d.moved) onZoneSelect?.(zoneAt(d.s0!));
+      return;
+    }
+    if (d?.kind === "zend") return;
+    if (tool === "zone") { if (d && d.kind === "none" && !d.moved) onZoneSelect?.(null); return; }
+    if (!d || d.kind !== "none" || d.moved) return;
     const [sx, sy] = rel(e, e.currentTarget), sm = preview?.samples;
     // نقر على المنحنى نفسه: أدرج نقطة بين نقطتين
     if (sm && sm.pos.length > 1) {
@@ -154,7 +206,7 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
 
   return (
     <div className="pe" ref={box}>
-      <div className="pe-tools"><button onClick={fit}>ملاءمة العرض</button><span className="mute">انقر: نقطة جديدة · انقر على المنحنى: إدراج · اسحب نقطة: تحريك · عجلة: تكبير · اسحب الخلفية: تحريك</span></div>
+      <div className="pe-tools"><button onClick={fit}>ملاءمة العرض</button><span className="mute">{tool === "zone" ? "اسحب على المسار لرسم منطقة · انقر منطقة لتحديدها · اسحب مقبضي طرفيها لتغيير المدى · عجلة: تكبير" : "انقر: نقطة جديدة"}</span>{tool === "draw" && <span className="mute"> انقر: نقطة جديدة · انقر على المنحنى: إدراج · اسحب نقطة: تحريك · عجلة: تكبير · اسحب الخلفية: تحريك</span>}</div>
       <canvas ref={plan} style={{ width: size.w, height: size.h, touchAction: "none" }} onPointerDown={down} onPointerMove={moveP} onPointerUp={up} onWheel={wheel} onContextMenu={(e) => e.preventDefault()} />
       <canvas ref={elev} style={{ width: size.w, height: size.eh, touchAction: "none" }} onPointerDown={edown} onPointerMove={emove} onPointerUp={() => { drag.current = null; }} />
     </div>
