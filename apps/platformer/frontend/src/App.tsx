@@ -4,7 +4,7 @@ import PlanEditor from "./PlanEditor";
 import PlanView from "./PlanView";
 import Viewport3D, { type Mode, type ViewApi } from "./Viewport3D";
 import {
-  DECOR_LABEL, KIND_ICON, KIND_LABEL, MARKER_LABEL, PATTERN_LABEL, SURFACES, ZONE_COLOR, ZONE_LABEL, defaultPiece, defaultZone,
+  DECOR_LABEL, KIND_ICON, KIND_LABEL, MARKER_LABEL, PATTERN_LABEL, SURFACES, ZONE_COLOR, ZONE_LABEL, defaultPiece, defaultZone, singleZone,
   type DecorKind, type DecorLayer, type Marker, type Zone, type ZoneKind, type ZonePattern, type MarkerKind, type Piece, type Point, type PieceKind, type Preview, type Stage, type Style,
 } from "./types";
 
@@ -34,6 +34,7 @@ export default function App() {
   const [markSel, setMarkSel] = useState<string | null>(null);
   const [zoneSel, setZoneSel] = useState<string | null>(null);
   const [zoneKind, setZoneKind] = useState<ZoneKind>("enemy");
+  const [zoneSingle, setZoneSingle] = useState(true);
   const [mode, setMode] = useState<Mode>("orbit");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -337,6 +338,8 @@ export default function App() {
               <button onClick={() => switchPath("spline")}>تحويل إلى رسم 2D</button>
             </> : <>
               <p className="hint">اختر النوع ثم <b>اسحب على المسار في المخطط</b> لإنشاء منطقة. اسحب طرفيها لتغيير الطول. العدد والنمط يُضبطان هنا.</p>
+              <div className="seg"><button className={zoneSingle ? "on" : ""} onClick={() => setZoneSingle(true)}>فردي — نقرة لكل عنصر</button><button className={!zoneSingle ? "on" : ""} onClick={() => setZoneSingle(false)}>مجموعة — سحب</button></div>
+              <p className="hint">{zoneSingle ? "انقر على المسار لوضع عنصر واحد بموضعه الدقيق (يمين/يسار المسار يُحسب من نقرتك). اسحب أي عنصر لتحريكه." : "اسحب على المسار لتوزيع مجموعة تلقائياً."}</p>
               <div className="adds">{(Object.keys(ZONE_LABEL) as ZoneKind[]).map((k) => <button key={k} className={zoneKind === k ? "on" : ""} style={{ borderColor: ZONE_COLOR[k] }} onClick={() => setZoneKind(k)}>{ZONE_LABEL[k]}</button>)}</div>
             </>}
             <ol className="plist">{stage.zones.map((z) => <li key={z.id} className={z.id === zoneSel ? "on" : ""} onClick={() => setZoneSel(z.id)}><b style={{ color: ZONE_COLOR[z.kind] }}>{ZONE_LABEL[z.kind]}{z.label ? ` · ${z.label}` : ""}</b><em>{Math.round(z.s0_m)}–{Math.round(z.s1_m)}م · ×{z.count}</em></li>)}</ol>
@@ -351,14 +354,21 @@ export default function App() {
                 <Field label="النوع"><Sel value={z.kind} onChange={(v) => u({ kind: v })} options={(Object.keys(ZONE_LABEL) as ZoneKind[]).map((k) => [k, ZONE_LABEL[k]] as [ZoneKind, string])} /></Field>
                 <Field label="وسم"><input value={z.label} onChange={(e) => u({ label: e.target.value })} /></Field>
                 {z.kind === "enemy" && <Field label="نوع العدو (اسم لمشهدك)"><input value={z.enemy_type} placeholder="crab" onChange={(e) => u({ enemy_type: e.target.value.replace(/[^A-Za-z0-9_-]/g, "_") })} /></Field>}
+                {z.pattern === "single" ? <>
+                  <Field label="الموضع على المسار (م)"><Num value={z.s0_m} min={0} max={Math.max(len, 1)} step={0.5} onChange={(v) => u({ s0_m: v, s1_m: v })} /></Field>
+                  <Field label="إزاحة جانبية (م)"><Num value={z.lateral_m} min={-200} max={200} step={0.5} onChange={(v) => u({ lateral_m: v })} /></Field>
+                  <Field label="ارتفاع عن السطح (م)"><Num value={z.up_m} min={-5} max={50} step={0.5} onChange={(v) => u({ up_m: v })} /></Field>
+                  {z.kind === "enemy" && <Field label="مدى الدورية (م، 0 = ثابت)"><Num value={z.patrol_m} min={0} max={100} step={1} onChange={(v) => u({ patrol_m: v })} /></Field>}
+                </> : <>
                 <Field label="من (م على المسار)"><Num value={z.s0_m} min={0} max={Math.max(len, 1)} step={1} onChange={(v) => u({ s0_m: Math.min(v, z.s1_m - 1) })} /></Field>
                 <Field label="إلى (م)"><Num value={z.s1_m} min={0} max={Math.max(len, 1)} step={1} onChange={(v) => u({ s1_m: Math.max(v, z.s0_m + 1) })} /></Field>
                 <Field label="العدد"><Num value={z.count} min={1} max={200} step={1} onChange={(v) => u({ count: Math.round(v) })} /></Field>
-                <Field label="النمط"><Sel<ZonePattern> value={z.pattern} onChange={(v) => u({ pattern: v })} options={(Object.keys(PATTERN_LABEL) as ZonePattern[]).map((k) => [k, PATTERN_LABEL[k]] as [ZonePattern, string])} /></Field>
+                <Field label="النمط"><Sel<ZonePattern> value={z.pattern} onChange={(v) => u({ pattern: v })} options={(Object.keys(PATTERN_LABEL) as ZonePattern[]).filter((k) => k !== "single").map((k) => [k, PATTERN_LABEL[k]] as [ZonePattern, string])} /></Field>
                 <Field label="انتشار عرضي (م)"><Num value={z.spread_m} min={0} max={30} step={0.5} onChange={(v) => u({ spread_m: v })} /></Field>
                 <Field label="ارتفاع عن السطح (م)"><Num value={z.up_m} min={-5} max={50} step={0.5} onChange={(v) => u({ up_m: v })} /></Field>
                 {z.pattern === "arc" && <Field label="ارتفاع القوس (م)"><Num value={z.arc_height_m} min={0} max={30} step={0.5} onChange={(v) => u({ arc_height_m: v })} /></Field>}
                 {z.pattern === "patrol" && <Field label="مدى الدورية (م)"><Num value={z.patrol_m} min={1} max={60} step={1} onChange={(v) => u({ patrol_m: v })} /></Field>}
+                </>}
                 <Field label="ارتفاع صندوق الكشف (م)"><Num value={z.height_m} min={1} max={60} step={1} onChange={(v) => u({ height_m: v })} /></Field>
                 <Field label="بذرة"><Num value={z.seed} min={1} max={9999} step={1} onChange={(v) => u({ seed: Math.round(v) })} /></Field>
               </div>; })()}
@@ -409,7 +419,9 @@ export default function App() {
         <div className={`stack ${spline ? "l-" + layout : ""}`}>
           {spline && <div className="pe-wrap"><PlanEditor stage={stage} preview={preview} sel={selPt} snap={snap} onSelect={setSelPt} onBegin={begin}
             onMove={(id, x, z) => live((s) => { const p = s.points.find((q) => q.id === id); if (p) { p.x = x; p.z = z; } })} onMoveY={(id, y) => live((s) => { const p = s.points.find((q) => q.id === id); if (p) p.y = y; })} onAdd={addPoint}
-            tool={tab === "zones" ? "zone" : "draw"} zoneSel={zoneSel} onZoneSelect={(id) => { setZoneSel(id); }}
+            tool={tab === "zones" ? "zone" : "draw"} single={zoneSingle}
+            onSingleCreate={(sv, lat) => edit((s) => { const z = singleZone(zoneKind, uid("z", s.zones.map((q) => q.id)), sv, lat); s.zones.push(z); setZoneSel(z.id); })}
+            onSingleMove={(id, sv, lat) => live((s) => { const z = s.zones.find((q) => q.id === id); if (z) { z.s0_m = z.s1_m = Math.round(sv * 10) / 10; z.lateral_m = Math.round(lat * 10) / 10; } })} zoneSel={zoneSel} onZoneSelect={(id) => { setZoneSel(id); }}
             onZoneCreate={(s0, s1) => edit((s) => { const z = defaultZone(zoneKind, uid("z", s.zones.map((q) => q.id)), s0, s1); s.zones.push(z); setZoneSel(z.id); })}
             onZoneResize={(id, s0, s1) => live((s) => { const z = s.zones.find((q) => q.id === id); if (z) { z.s0_m = Math.min(s0, s1); z.s1_m = Math.max(s0, s1); } })} /></div>}
           <Viewport3D preview={preview} stage={stage} selIndex={selIndex} mode={mode} apiRef={api} onStats={setPerf} />

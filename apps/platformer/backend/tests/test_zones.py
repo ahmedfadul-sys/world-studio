@@ -70,3 +70,12 @@ def test_stage_roundtrip_with_zones():
     s = _stage([{"id": "e1", "kind": "hazard", "s0_m": 10, "s1_m": 20}])
     assert Stage.model_validate_json(s.model_dump_json()).zones[0].kind == "hazard"
     assert Stage(**{**presets.sample_spline().model_dump(), "zones": []}).zones == []        # ملفات قديمة بلا مناطق
+
+
+def test_single_enemy_exact_position_and_lateral():
+    import math
+    a = B.build(_stage([{"id": "e", "kind": "enemy", "s0_m": 20, "s1_m": 20, "pattern": "single", "lateral_m": 2.0, "enemy_type": "wolf", "patrol_m": 6}]))["zones"][0]
+    b = B.build(_stage([{"id": "e", "kind": "enemy", "s0_m": 20, "s1_m": 20, "pattern": "single"}]))["zones"][0]
+    assert len(a["items"]) == 1 and a["count"] == 1 and not a["outside"] and len(a["chunks"]) == 1
+    assert abs(math.dist(a["items"][0]["pos"], b["items"][0]["pos"]) - 2.0) < 0.05
+    assert a["items"][0]["patrol_m"] == 6.0

@@ -23,17 +23,22 @@ export const MARKER_LABEL: Record<MarkerKind, string> = { start: "بداية", g
 export const MARKER_COLOR: Record<MarkerKind, number> = { start: 0x2ecc71, goal: 0xe74c3c, checkpoint: 0x3498db, spring: 0xf1c40f, ring: 0xffd54a, enemy: 0xc0392b, hazard: 0xe67e22, item: 0x9b59b6 };
 export interface Marker { id: string; kind: MarkerKind; piece: string; t: number; lateral_m: number; up_m: number; label: string }
 export type ZoneKind = "enemy" | "ring" | "hazard" | "spring" | "item" | "checkpoint";
-export type ZonePattern = "line" | "random" | "zigzag" | "arc" | "patrol";
+export type ZonePattern = "line" | "random" | "zigzag" | "arc" | "patrol" | "single";
 export const ZONE_LABEL: Record<ZoneKind, string> = { enemy: "أعداء", ring: "حلقات/عملات", hazard: "أخطار (أشواك…)", spring: "نوابض", item: "عناصر وصناديق", checkpoint: "نقاط حفظ" };
 export const ZONE_COLOR: Record<ZoneKind, string> = { enemy: "#e5484d", ring: "#f5c518", hazard: "#f08c2b", spring: "#d6e84a", item: "#a66bf0", checkpoint: "#3fa9f5" };
-export const PATTERN_LABEL: Record<ZonePattern, string> = { line: "صف على المسار", random: "عشوائي (ثابت)", zigzag: "متعرّج", arc: "قوس (فوق قفزة)", patrol: "دورية" };
+export const PATTERN_LABEL: Record<ZonePattern, string> = { line: "صف على المسار", random: "عشوائي (ثابت)", zigzag: "متعرّج", arc: "قوس (فوق قفزة)", patrol: "دورية", single: "فردي (عنصر واحد)" };
 export interface Zone {
   id: string; kind: ZoneKind; s0_m: number; s1_m: number; label: string; enemy_type: string; count: number; pattern: ZonePattern;
-  spread_m: number; up_m: number; arc_height_m: number; patrol_m: number; height_m: number; seed: number;
+  spread_m: number; up_m: number; arc_height_m: number; patrol_m: number; height_m: number; seed: number; lateral_m: number;
 }
 export interface ZoneWorld { id: string; kind: ZoneKind; label: string; enemy_type: string; pattern: ZonePattern; s0: number; s1: number; count: number; outside: boolean; skipped: number;
   items: { pos: number[]; forward: number[]; up: number[]; patrol_m: number }[] }
 /** افتراضات لكل نوع: النمط وعدد العناصر لكل متر. */
+/** عنصر فردي (عدو/عملة/…) عند مسافة s وإزاحة جانبية lat. */
+export function singleZone(kind: ZoneKind, id: string, s: number, lat: number): Zone {
+  const z = defaultZone(kind, id, s, s);
+  return { ...z, s0_m: s, s1_m: s, count: 1, pattern: "single", lateral_m: Math.round(lat * 10) / 10, spread_m: 0, patrol_m: kind === "enemy" ? 6 : 0 };
+}
 export function defaultZone(kind: ZoneKind, id: string, s0: number, s1: number): Zone {
   const len = Math.abs(s1 - s0);
   const d: Record<ZoneKind, Partial<Zone> & { per: number }> = {
@@ -41,7 +46,7 @@ export function defaultZone(kind: ZoneKind, id: string, s0: number, s1: number):
     spring: { pattern: "line", per: 1 / 40 }, item: { pattern: "random", spread_m: 3, per: 1 / 20 }, checkpoint: { pattern: "line", per: 1 / 80 },
   };
   const { per, ...rest } = d[kind];
-  return { id, kind, s0_m: Math.min(s0, s1), s1_m: Math.max(s0, s1), label: "", enemy_type: "", count: Math.max(1, Math.min(200, Math.round(len * per))), pattern: "line", spread_m: 0, up_m: kind === "ring" ? 1.2 : 0, arc_height_m: 4, patrol_m: 8, height_m: 6, seed: 1, ...rest };
+  return { id, kind, s0_m: Math.min(s0, s1), s1_m: Math.max(s0, s1), label: "", enemy_type: "", count: Math.max(1, Math.min(200, Math.round(len * per))), pattern: "line", spread_m: 0, up_m: kind === "ring" ? 1.2 : 0, arc_height_m: 4, patrol_m: 8, height_m: 6, seed: 1, lateral_m: 0, ...rest };
 }
 export type DecorKind = "tree" | "palm" | "bush" | "rock" | "mountain" | "hill" | "cloud" | "pillar";
 export const DECOR_LABEL: Record<DecorKind, string> = { tree: "أشجار صنوبر", palm: "نخيل", bush: "شجيرات", rock: "صخور", mountain: "جبال", hill: "تلال", cloud: "غيوم", pillar: "أعمدة/آثار" };

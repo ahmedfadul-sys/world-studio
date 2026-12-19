@@ -90,7 +90,8 @@ class Zone(BaseModel):
     label: str = Field("", max_length=60)
     enemy_type: str = Field("", max_length=40)                 # اسم نوع العدو في لعبتك (يُصدَّر كما هو)
     count: int = Field(4, ge=1, le=200)
-    pattern: Literal["line", "random", "zigzag", "arc", "patrol"] = "line"
+    pattern: Literal["line", "random", "zigzag", "arc", "patrol", "single"] = "line"   # single = عنصر فردي عند s0 بإزاحة lateral_m
+    lateral_m: float = Field(0, ge=-200, le=200)               # إزاحة جانبية للعنصر الفردي
     spread_m: float = Field(0, ge=0, le=100)                   # نصف عرض التوزيع الجانبي
     up_m: float = Field(0, ge=-50, le=200)
     arc_height_m: float = Field(4, ge=0, le=100)               # ارتفاع قوس النمط arc

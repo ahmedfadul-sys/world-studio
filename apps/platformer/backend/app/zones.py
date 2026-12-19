@@ -27,6 +27,8 @@ def _interp(cl: dict, s: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.
 
 def _positions(z: Zone, length: float) -> list[tuple[float, float, float, float]]:
     """(مسافة على المنطقة 0..1، إزاحة جانبية، ارتفاع، مدى دورية) لكل عنصر حسب نمط التوزيع."""
+    if z.pattern == "single":
+        return [(0.0, z.lateral_m, z.up_m, min(z.patrol_m, 100.0) if z.patrol_m > 0 else 0.0)]
     rng = np.random.default_rng(z.seed)
     n = max(1, z.count)
     out = []
@@ -56,7 +58,10 @@ def place(stage: Stage, cl: dict) -> list[dict]:
     res = []
     for z in stage.zones:
         s0, s1 = max(0.0, min(z.s0_m, z.s1_m)), min(total, max(z.s0_m, z.s1_m))
-        info = {"id": z.id, "kind": z.kind, "label": z.label, "enemy_type": z.enemy_type, "pattern": z.pattern, "s0": s0, "s1": s1, "count": z.count, "items": [], "chunks": [], "skipped": 0, "outside": s1 - s0 < 0.5}
+        single = z.pattern == "single"
+        if single:
+            s0 = s1 = min(max(z.s0_m, 0.0), total)
+        info = {"id": z.id, "kind": z.kind, "label": z.label, "enemy_type": z.enemy_type, "pattern": z.pattern, "s0": s0, "s1": s1, "count": 1 if single else z.count, "items": [], "chunks": [], "skipped": 0, "outside": (z.s0_m > total + 0.5) if single else s1 - s0 < 0.5}
         if info["outside"]:
             res.append(info)
             continue
@@ -66,9 +71,14 @@ def place(stage: Stage, cl: dict) -> list[dict]:
             if z.kind in GROUND_ONLY and not solid:
                 info["skipped"] += 1
                 continue
-            lat = float(np.clip(lat, -w / 2 + 0.5, w / 2 - 0.5)) if z.kind in GROUND_ONLY and w > 1.5 else lat
+            lat = float(np.clip(lat, -w / 2 + 0.5, w / 2 - 0.5)) if z.kind in GROUND_ONLY and w > 1.5 and not single else lat
             q = p + r * lat + uu * up
             info["items"].append({"pos": [round(float(x), 3) for x in q], "forward": [round(float(x), 4) for x in f], "up": [round(float(x), 4) for x in uu], "patrol_m": round(patrol, 2)})
+        if single:
+            p, f, uu, r, w, _ = _interp(cl, s0)
+            info["chunks"].append({"pos": [round(float(x), 3) for x in p + r * z.lateral_m + uu * (z.height_m / 2)], "forward": [round(float(x), 4) for x in f], "up": [round(float(x), 4) for x in uu], "size": [4.0, round(z.height_m, 2), 4.0]})
+            res.append(info)
+            continue
         nch = max(1, math.ceil(length / CHUNK_M))
         for c in range(nch):
             a, b = s0 + length * c / nch, s0 + length * (c + 1) / nch

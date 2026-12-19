@@ -8,15 +8,16 @@ interface Props {
   onAdd: (x: number, z: number, y: number, afterIndex: number | null) => void;
   tool?: "draw" | "zone"; zoneSel?: string | null;
   onZoneSelect?: (id: string | null) => void; onZoneCreate?: (s0: number, s1: number) => void; onZoneResize?: (id: string, s0: number, s1: number) => void;
+  single?: boolean; onSingleCreate?: (s: number, lat: number) => void; onSingleMove?: (id: string, s: number, lat: number) => void;
 }
 interface View { cx: number; cz: number; k: number }          // مركز العرض (م) وبكسل/م
 
 /** لوحة رسم 2D للمسار: انقر لإضافة نقطة، اسحب نقطة لتحريكها، انقر على المنحنى لإدراج نقطة، عجلة = تكبير، سحب الخلفية/الزر الأيمن = تحريك. */
-export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegin, onMove, onMoveY, onAdd, tool = "draw", zoneSel = null, onZoneSelect, onZoneCreate, onZoneResize }: Props) {
+export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegin, onMove, onMoveY, onAdd, tool = "draw", zoneSel = null, onZoneSelect, onZoneCreate, onZoneResize, single = false, onSingleCreate, onSingleMove }: Props) {
   const plan = useRef<HTMLCanvasElement>(null), elev = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ cx: 0, cz: 0, k: 2 });
   const [size, setSize] = useState({ w: 600, h: 400, eh: 130 });
-  const drag = useRef<{ kind: "pt" | "pan" | "ept" | "none" | "znew" | "zend"; id?: string; x0: number; y0: number; moved: boolean; v0?: View; s0?: number; end?: 0 | 1 } | null>(null);
+  const drag = useRef<{ kind: "pt" | "pan" | "ept" | "none" | "znew" | "zend" | "snew" | "zitem"; id?: string; x0: number; y0: number; moved: boolean; v0?: View; s0?: number; end?: 0 | 1 } | null>(null);
   const [ghost, setGhost] = useState<[number, number] | null>(null);
   const fitted = useRef(false);
 
@@ -145,6 +146,16 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
     let best = tol * tol, bs: number | null = null; sm.pos.forEach((p, i) => { const [px, py] = W2S(p[0], p[2]), q = (px - sx) ** 2 + (py - sy) ** 2; if (q < best) { best = q; bs = sm.s[i]; } });
     return bs;
   };
+  /** أقرب عيّنة → (s، إزاحة جانبية موقّعة بالمتر نسبةً إلى الخط المركزي). */
+  const sLat = (sx: number, sy: number, tol = 60) => {
+    const sm = preview?.samples; if (!sm || sm.pos.length < 2) return null;
+    let best = tol * tol, bi = -1; sm.pos.forEach((p, i) => { const [px, py] = W2S(p[0], p[2]), q = (px - sx) ** 2 + (py - sy) ** 2; if (q < best) { best = q; bi = i; } });
+    if (bi < 0) return null;
+    const [wx, wz] = S2W(sx, sy), p = sm.pos[bi], r = sm.r[bi], half = sm.width[bi] / 2;
+    const lat = (wx - p[0]) * r[0] + (wz - p[2]) * r[2];
+    return { s: sm.s[bi], lat: Math.max(-half, Math.min(half, lat)) };
+  };
+  const itemAt = (sx: number, sy: number) => (preview?.zones ?? []).find((z) => z.pattern === "single" && z.items[0] && (() => { const [px, py] = W2S(z.items[0].pos[0], z.items[0].pos[2]); return (px - sx) ** 2 + (py - sy) ** 2 < 11 * 11; })())?.id ?? null;
   const zoneAt = (s: number) => (preview?.zones ?? []).find((z) => s >= z.s0 - 0.5 && s <= z.s1 + 0.5)?.id ?? null;
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const [sx, sy] = rel(e, e.currentTarget); e.currentTarget.setPointerCapture(e.pointerId);
@@ -154,6 +165,11 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
       if (zs && sm) for (const end of [0, 1] as const) {                                         // مقبضا طرفي المنطقة المحددة
         const sv = end ? zs.s1 : zs.s0, k = Math.max(0, sm.s.findIndex((v) => v >= sv)), [px, py] = W2S(sm.pos[k][0], sm.pos[k][2]);
         if ((px - sx) ** 2 + (py - sy) ** 2 < 12 * 12) { onBegin(); drag.current = { kind: "zend", id: zs.id, end, x0: sx, y0: sy, moved: false }; return; }
+      }
+      if (single) {
+        const it = itemAt(sx, sy);
+        if (it) { onBegin(); onZoneSelect?.(it); drag.current = { kind: "zitem", id: it, x0: sx, y0: sy, moved: false }; return; }
+        drag.current = { kind: "snew", x0: sx, y0: sy, moved: false }; return;
       }
       const s = sAt(sx, sy);
       if (s === null) { drag.current = { kind: "none", x0: sx, y0: sy, moved: false, v0: view }; return; }
@@ -165,6 +181,7 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
   const moveP = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current; if (!d) return; const [sx, sy] = rel(e, e.currentTarget);
     if (Math.hypot(sx - d.x0, sy - d.y0) > 4) d.moved = true;
+    if (d.kind === "zitem") { const q = sLat(sx, sy, 120); if (q) onSingleMove?.(d.id!, q.s, q.lat); return; }
     if (d.kind === "znew") { const s = sAt(sx, sy, 80); if (s !== null && d.moved) setGhost([Math.min(d.s0!, s), Math.max(d.s0!, s)]); return; }
     if (d.kind === "zend") {
       const s = sAt(sx, sy, 120), zs = (preview?.zones ?? []).find((z) => z.id === d.id); if (s === null || !zs) return;
@@ -175,6 +192,8 @@ export default function PlanEditor({ stage, preview, sel, snap, onSelect, onBegi
   };
   const up = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current; drag.current = null; setGhost(null);
+    if (d?.kind === "snew") { if (!d.moved) { const [sx, sy] = rel(e, e.currentTarget), q = sLat(sx, sy, 40); if (q) onSingleCreate?.(q.s, q.lat); else onZoneSelect?.(null); } return; }
+    if (d?.kind === "zitem") return;
     if (d?.kind === "znew") {
       const [sx, sy] = rel(e, e.currentTarget), s = sAt(sx, sy, 80);
       if (d.moved && s !== null && Math.abs(s - d.s0!) >= 3) onZoneCreate?.(Math.min(d.s0!, s), Math.max(d.s0!, s));
