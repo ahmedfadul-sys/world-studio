@@ -37,6 +37,7 @@ export type PoiKind = "poi" | "landmark" | "player_start" | "boss" | "story" | "
 export interface Poi {
   id: string; kind: PoiKind; name: string; x_m: number; y_m: number; radius_m: number; order: number; difficulty: number; level_min: number; level_max: number;
   dwell_min: number; landmark_height_m: number; flatten: boolean; blend_m: number; notes: string;
+  enemy_type: string; count: number; patrol_m: number; yaw_deg: number;
 }
 export interface PlayerModel { speed_mps: number; eye_height_m: number; max_slope_deg: number; view_distance_m: number; can_swim: boolean }
 export type DetailKind = "soil" | "rock" | "sand" | "gravel";
@@ -332,15 +333,15 @@ export const POI_META: Record<PoiKind, { label: string; icon: string; color: str
   dungeon: { label: "مدخل زنزانة", icon: "⛫", color: "#a2845e", zone: 0, note: "" },
   resource: { label: "موارد", icon: "◈", color: "#30d158", zone: 0, note: "" },
   fast_travel: { label: "سفر سريع", icon: "✦", color: "#5e5ce6", zone: 0, note: "" },
-  enemy: { label: "نقطة ظهور أعداء", icon: "⚔", color: "#ff6b3d", zone: 0, note: "تُصدَّر كعقدة Marker3D في Godot؛ نصف القطر = منطقة الظهور" },
+  enemy: { label: "نقطة ظهور أعداء", icon: "⚔", color: "#ff6b3d", zone: 0, note: "كل نقرة = عدو واحد بموضعه الدقيق (Marker3D في Godot). للمجموعات: ارفع نصف القطر والعدد." },
 };
 export function newPoi(kind: PoiKind, x: number, y: number, id: string, p: Project): Poi {
   const m = POI_META[kind], L = minSide(p), nextOrder = Math.max(0, ...p.pois.map((q) => q.order)) + 1;
   return {
-    id, kind, name: `${m.label} ${id.split("-").pop()}`, x_m: Math.round(x), y_m: Math.round(y), radius_m: kind === "enemy" ? 20 : m.zone ? Math.max(10, Math.round((L * m.zone) / 5) * 5) : 0,
+    id, kind, name: `${m.label} ${id.split("-").pop()}`, x_m: Math.round(x), y_m: Math.round(y), radius_m: kind === "enemy" ? 0 : m.zone ? Math.max(10, Math.round((L * m.zone) / 5) * 5) : 0,
     order: kind === "player_start" || kind === "landmark" || kind === "fast_travel" ? 0 : nextOrder, difficulty: kind === "boss" ? 7 : 1, level_min: 1, level_max: 1,
     dwell_min: kind === "boss" ? 8 : kind === "story" ? 5 : kind === "player_start" ? 0 : 2, landmark_height_m: kind === "landmark" ? 30 : 0,
-    flatten: kind === "boss", blend_m: 30, notes: "",
+    flatten: kind === "boss", blend_m: 30, notes: "", enemy_type: "", count: 1, patrol_m: 0, yaw_deg: 0,
   };
 }
 export interface Candidate { x_m: number; y_m: number; level_m: number; rms_m: number; cut_m3: number; fill_m3: number; max_cut_m: number; max_fill_m: number }

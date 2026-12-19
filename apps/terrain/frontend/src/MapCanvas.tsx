@@ -181,6 +181,11 @@ export default function MapCanvas(p: Props) {
       if (q.radius_m > 0) { ctx.strokeStyle = meta.color; ctx.fillStyle = meta.color + "33"; ctx.lineWidth = sel ? 3 : 1.5; ctx.beginPath(); ctx.arc(cx, cy, q.radius_m * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
       ctx.fillStyle = sel ? "#fff" : meta.color; ctx.strokeStyle = "#111"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = "#111"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillText(meta.icon, cx, cy + 4);
+      if (q.kind === "enemy") {
+        const a = (q.yaw_deg * Math.PI) / 180; ctx.strokeStyle = meta.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(a) * 18, cy - Math.cos(a) * 18); ctx.stroke();
+        if (q.patrol_m > 0) { ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(cx, cy, q.patrol_m * k, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+        if (q.count > 1) { ctx.fillStyle = "#fff"; ctx.fillText(`×${q.count}`, cx + 14, cy + 4); }
+      }
       ctx.fillStyle = "#fff"; ctx.font = "11px sans-serif"; ctx.fillText(q.order > 0 ? `${q.order}. ${q.name}` : q.name, cx, cy - 15); ctx.textAlign = "start";
     }
     // تضاريس خطية

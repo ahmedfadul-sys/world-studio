@@ -4,7 +4,7 @@
 وملف world_levels.json يحمل موضع كل مرحلة في العالم لإعادة ضمّها في اللعبة عند الحاجة.
 """
 from __future__ import annotations
-import json, re, zipfile
+import json, math, re, zipfile
 from typing import Callable
 from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod, weather as weather_mod, audio as audio_mod
 
@@ -103,8 +103,13 @@ def _marker_nodes(markers: list) -> str:
         seen[pre] = seen.get(pre, 0) + 1
         nm = f"{pre}_{seen[pre]}"
         label = str(m["name"]).replace("\\", "/").replace('"', "'")
+        yaw = math.radians(float(m.get("yaw_deg", 0.0))); c, sn = math.cos(yaw), math.sin(yaw)
+        extra = ""
+        if k == "enemy":
+            et = re.sub(r"[^A-Za-z0-9_-]", "_", str(m.get("enemy_type", "")))
+            extra = f'metadata/enemy_type = "{et}"\nmetadata/count = {int(m.get("count", 1))}\nmetadata/patrol_m = {float(m.get("patrol_m", 0.0)):.2f}\n'
         out.append(f'[node name="{nm}" type="Marker3D" parent="Markers" groups=["{grp}"]]\n'
-                   f'transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, {m["x"]:.3f}, {m["z"]:.3f}, {-m["y"]:.3f})\n'
+                   f'transform = Transform3D({c:.5f}, 0, {sn:.5f}, 0, 1, 0, {-sn:.5f}, 0, {c:.5f}, {m["x"]:.3f}, {m["z"]:.3f}, {-m["y"]:.3f})\n{extra}'
                    f'metadata/label = "{label}"\nmetadata/kind = "{k}"\nmetadata/radius_m = {float(m["radius_m"]):.2f}\n'
                    f'metadata/difficulty = {int(m.get("difficulty", 0))}\n'
                    f'metadata/level_min = {int(m.get("level_min", 1))}\nmetadata/level_max = {int(m.get("level_max", 1))}\n')

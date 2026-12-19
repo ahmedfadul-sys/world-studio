@@ -282,7 +282,7 @@ export default function App() {
       set((p) => p.sites.push(s)); setSel({ t: "site", id }); setMode("select");
     } else if (mode === "poi") {
       const id = uid("اهتمام", project.pois.map((q) => q.id)), q = newPoi(poiKind, x, y, id, project);
-      set((p) => p.pois.push(q)); setSel({ t: "poi", id }); setMode("select");
+      set((p) => p.pois.push(q)); setSel({ t: "poi", id }); if (poiKind !== "enemy") setMode("select");
     } else if (mode === "line" || mode === "biome" || mode === "zone" || mode === "route") setDraft((d) => [...d, [x, y]]);
     else if (mode === "cell") {
       const col = Math.floor(x / w.cell_size_m), row = Math.floor((w.size_y_m - y) / w.cell_size_m);
@@ -520,7 +520,7 @@ export default function App() {
             {draft.length >= 3 && <button className="primary" onClick={finishDraft}>إنهاء المنطقة</button>}</>)}
           {mode === "poi" && (<>
             <div className="kinds">{(Object.keys(POI_META) as PoiKind[]).map((k) => <button key={k} className={poiKind === k ? "on" : ""} onClick={() => setPoiKind(k)}>{POI_META[k].icon} {POI_META[k].label}</button>)}</div>
-            <p className="hint">انقر موضع العنصر. {POI_META[poiKind].note}</p></>)}
+            <p className="hint">انقر موضع العنصر. {POI_META[poiKind].note}{poiKind === "enemy" ? " يبقى الوضع فعّالاً لوضع عدو بعد عدو؛ اسحب أي عدو لتحريكه، واختر «تحديد» للإنهاء." : ""}</p></>)}
           {mode === "route" && (<>
             <div className="kinds"><button className={routeKind === "road" ? "on" : ""} onClick={() => { setRouteKind("road"); setDraft([]); }}>طريق</button><button className={routeKind === "river" ? "on" : ""} onClick={() => { setRouteKind("river"); setDraft([]); }}>نهر</button></div>
             {routeKind === "road" && <Field label="أقصى ميل مطلوب (%)"><Num value={routeGrade} min={1} max={60} onChange={(v) => setRouteGrade(Math.min(60, Math.max(1, v)))} /></Field>}
@@ -558,6 +558,13 @@ export default function App() {
             <h2>{POI_META[selPoi.kind].icon} {POI_META[selPoi.kind].label} · {selPoi.id}</h2>
             <input className="title" value={selPoi.name} onChange={(e) => setPoi({ name: e.target.value })} />
             <Field label="النوع"><select value={selPoi.kind} onChange={(e) => setPoi({ kind: e.target.value as PoiKind })}>{(Object.keys(POI_META) as PoiKind[]).map((k) => <option key={k} value={k}>{POI_META[k].label}</option>)}</select></Field>
+            {selPoi.kind === "enemy" && <>
+              <Field label="نوع العدو (اسم لمشهدك)"><input value={selPoi.enemy_type} placeholder="wolf" onChange={(e) => setPoi({ enemy_type: e.target.value.replace(/[^A-Za-z0-9_-]/g, "_") })} /></Field>
+              <Field label="العدد (داخل نصف القطر)"><Num value={selPoi.count} min={1} max={100} onChange={(v) => setPoi({ count: Math.min(100, Math.max(1, Math.round(v))) })} /></Field>
+              <Field label="مدى الدورية (م، 0 = ثابت)"><Num value={selPoi.patrol_m} min={0} max={500} step={5} onChange={(v) => setPoi({ patrol_m: Math.max(0, v) })} /></Field>
+              <Field label="اتجاه النظر (°)"><Num value={selPoi.yaw_deg} min={-360} max={360} step={15} onChange={(v) => setPoi({ yaw_deg: v })} /></Field>
+              <div className="row"><button onClick={() => set((p) => { const c = { ...selPoi, id: uid("اهتمام", p.pois.map((q) => q.id)), x_m: Math.min(w.size_x_m, selPoi.x_m + 15), y_m: selPoi.y_m }; p.pois.push(c); setSel({ t: "poi", id: c.id }); })}>نسخ العدو</button></div>
+            </>}
             <Field label="نصف قطر المنطقة (م، 0 = نقطة)"><Num value={selPoi.radius_m} min={0} step={10} onChange={(v) => setPoi({ radius_m: Math.max(0, v) })} /></Field>
             <Field label="ترتيب المرور (0 = خارج المسار)"><Num value={selPoi.order} min={0} onChange={(v) => setPoi({ order: Math.max(0, Math.round(v)) })} /></Field>
             <Field label="الصعوبة (1–10)"><Num value={selPoi.difficulty} min={1} max={10} onChange={(v) => setPoi({ difficulty: Math.min(10, Math.max(1, Math.round(v))) })} /></Field>

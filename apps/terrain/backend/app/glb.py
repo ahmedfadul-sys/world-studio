@@ -328,8 +328,9 @@ def build_glb(project, resolution: int = 1025, tex_px: int = 2048, jpeg_quality:
     for p in project.pois:
         if not (rx0 <= p.x_m <= rx1 and ry0 <= p.y_m <= ry1): continue
         z = float(eng.points([p.x_m], [p.y_m])[0])
-        mrep.append({"type": "poi", "kind": p.kind, "id": p.id, "name": p.name or p.id, "x": p.x_m - rx0, "y": p.y_m - ry0, "z": z, "radius_m": p.radius_m, "difficulty": p.difficulty, "level_min": p.level_min, "level_max": p.level_max, "wx": p.x_m, "wy": p.y_m})
-        markers.append({"name": f"poi_{p.id}", "translation": [p.x_m - rx0, z, -(p.y_m - ry0)], "extras": {"type": "poi", "id": p.id, "kind": p.kind, "name": p.name or p.id, "radius_m": p.radius_m}})
+        mrep.append({"type": "poi", "kind": p.kind, "id": p.id, "name": p.name or p.id, "x": p.x_m - rx0, "y": p.y_m - ry0, "z": z, "radius_m": p.radius_m, "difficulty": p.difficulty, "level_min": p.level_min, "level_max": p.level_max, "wx": p.x_m, "wy": p.y_m,
+                     "enemy_type": p.enemy_type, "count": p.count, "patrol_m": p.patrol_m, "yaw_deg": p.yaw_deg})
+        markers.append({"name": f"poi_{p.id}", "translation": [p.x_m - rx0, z, -(p.y_m - ry0)], "extras": {"type": "poi", "id": p.id, "kind": p.kind, "name": p.name or p.id, "radius_m": p.radius_m, **({"enemy_type": p.enemy_type, "count": p.count, "patrol_m": p.patrol_m, "yaw_deg": p.yaw_deg} if p.kind == "enemy" else {})}})
     children = list(range(len(nodes)))
     if markers:
         first = len(nodes)
