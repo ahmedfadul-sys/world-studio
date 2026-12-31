@@ -301,7 +301,7 @@ export function createGrid(project, patch = {}) {
 }
 
 // ------------------------------------------------------------------ residential blocks
-export const BLOCK_DEFAULTS = { houses: 10, house_w_m: 8, house_d_m: 14, rows: 1, blocks_x: 2, blocks_y: 2, street_w_m: 8, sidewalk_m: 2, floors: 2, wall_height_m: 3.2, roof: 'flat' }
+export const BLOCK_DEFAULTS = { houses: 10, house_w_m: 8, house_d_m: 14, rows: 1, blocks_x: 1, blocks_y: 1, street_w_m: 8, sidewalk_m: 2, floors: 2, wall_height_m: 3.2, roof: 'flat' }
 
 /**
  * Residential blocks: each block is `rows` rows of `houses` attached houses (no gap between them), and a street runs on all four sides
