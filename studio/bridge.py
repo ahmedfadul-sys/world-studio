@@ -48,6 +48,74 @@ def godot_tscn(sites: list[dict], root: str = "res://world/") -> str:
     return "\n".join(out) + "\n"
 
 
+def _inside(poly: list, x: float, y: float) -> bool:
+    ins = False
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        xi, yi, xj, yj = poly[i][0], poly[i][1], poly[j][0], poly[j][1]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-12) + xi:
+            ins = not ins
+        j = i
+    return ins
+
+
+def merge_buildings_into_levels(levels_zip: bytes, rows: list[dict], out_root: Path) -> tuple[bytes, list[str]]:
+    """Put each site's GLB inside the Godot level that contains it (instanced in the level .tscn), so there is ONE export.
+    Level coordinates are local to the level's south-west corner; Godot position = (x, z, -y)."""
+    warns: list[str] = []
+    zin = zipfile.ZipFile(io.BytesIO(levels_zip))
+    names = zin.namelist()
+    infos = {}
+    for n in names:
+        if n.endswith("/level.json"):
+            parts = n.split("/")
+            infos[parts[-2]] = (parts[0], json.loads(zin.read(n).decode("utf-8")))
+    placed: dict[str, list[dict]] = {k: [] for k in infos}
+    for r in rows:
+        if not r.get("model"):
+            continue
+        hit = None
+        for folder, (_, info) in infos.items():
+            ox, oy = info["origin_m"]; w, h = info["size_m"]
+            lx, ly = r["x"] - ox, r["y"] - oy
+            if 0 <= lx <= w and 0 <= ly <= h and (not info.get("boundary_m") or _inside(info["boundary_m"], lx, ly)):
+                hit = (folder, lx, ly)
+                break
+        if hit is None:
+            warns.append(f"{r['id']}: outside every level — kept in sites/ only")
+            continue
+        src = out_root / r["model"]
+        if not src.is_file():
+            continue
+        placed[hit[0]].append({**r, "lx": hit[1], "ly": hit[2], "file": src})
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zout:
+        for n in names:
+            data = zin.read(n)
+            folder = n.split("/")[-2] if n.count("/") >= 2 else ""
+            if folder in placed and placed[folder] and n == f"{infos[folder][0]}/{folder}/{folder}.tscn":
+                root = infos[folder][0]
+                items = placed[folder]
+                txt = data.decode("utf-8")
+                ext = "".join(f'[ext_resource type="PackedScene" path="res://{root}/{folder}/buildings/{slug(it["id"])}.glb" id="bld_{i}"]\n' for i, it in enumerate(items))
+                m = re.search(r'load_steps=(\d+)', txt)
+                if m:
+                    txt = txt.replace(m.group(0), f"load_steps={int(m.group(1)) + len(items)}", 1)
+                k = txt.index('id="2_script"]') + len('id="2_script"]')
+                txt = txt[:k] + "\n" + ext.rstrip("\n") + txt[k:]
+                txt += "\n[node name=\"Buildings\" type=\"Node3D\" parent=\".\"]\n"
+                for i, it in enumerate(items):
+                    th = math.radians(it.get("yaw_deg", 0.0)); c, sn = math.cos(th), math.sin(th)
+                    txt += (f'\n[node name="{slug(it["id"])}" parent="Buildings" instance=ExtResource("bld_{i}")]\n'
+                            f'transform = Transform3D({c:.6f}, 0, {sn:.6f}, 0, 1, 0, {-sn:.6f}, 0, {c:.6f}, {it["lx"]:.4f}, {it["z"]:.4f}, {-it["ly"]:.4f})\n')
+                data = txt.encode("utf-8")
+            zout.writestr(n, data)
+        for folder, items in placed.items():
+            for it in items:
+                zout.writestr(f"{infos[folder][0]}/{folder}/buildings/{slug(it['id'])}.glb", it["file"].read_bytes())
+    return buf.getvalue(), warns
+
+
 class WorldExport:
     def __init__(self, sup: Supervisor):
         self.sup = sup
@@ -82,7 +150,8 @@ class WorldExport:
     def _run(self, job: dict, project: dict, mode: str, out: Path) -> None:
         try:
             sites = [s for s in project.get("sites", []) if s.get("bim_project")]
-            job["total"] = 1 + len(sites)
+            has_levels = bool(project.get("levels"))
+            job["total"] = 1 + len(sites) + (1 if has_levels else 0)
             out.mkdir(parents=True, exist_ok=True)
             job["step"] = "terrain"
             tz = self._terrain_zip(project, mode, job)
@@ -120,9 +189,41 @@ class WorldExport:
                 "terrain_build": str(build.relative_to(out)).replace("\\", "/") if build else None, "sites": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
             (out / "sites_placement.tscn").write_text(godot_tscn(rows), encoding="utf-8")
             job["sites"] = rows
+            if has_levels:                                   # مرحلة Godot ضمن التصدير نفسه (والمباني داخلها)
+                job["step"], job["sub"] = "levels", [0, 100]
+                try:
+                    lz = self._levels_zip(project, job)
+                    lz, w = merge_buildings_into_levels(lz, rows, out)
+                    job["warnings"].extend(w)
+                    with zipfile.ZipFile(io.BytesIO(lz)) as z:
+                        for n in z.namelist():
+                            t = (out / n).resolve()
+                            if out.resolve() not in t.parents:
+                                raise ValueError(f"unsafe path in levels zip: {n}")
+                        z.extractall(out)
+                except Exception as e:  # noqa: BLE001  (فشل المراحل لا يُضيّع بقية التصدير)
+                    job["warnings"].append(f"levels: {type(e).__name__}: {e}")
+                job["done"] += 1
             job["state"] = "done"
         except Exception as e:  # noqa: BLE001
             job.update(state="error", error=f"{type(e).__name__}: {e}")
+
+    def _levels_zip(self, project: dict, job: dict) -> bytes:
+        base = self.url("terrain")
+        with httpx.Client(timeout=httpx.Timeout(900, connect=10)) as c:
+            r = c.post(base + "/api/export-levels", json=project)
+            if r.status_code >= 400:
+                raise RuntimeError(r.json().get("detail", r.text[:300]) if r.headers.get("content-type", "").startswith("application/json") else r.text[:300])
+            jid = r.json()["job_id"]
+            while True:
+                st = c.get(f"{base}/api/job/{jid}").json()
+                job["sub"] = [st.get("done", 0), 100]
+                if st["state"] == "done":
+                    break
+                if st["state"] == "error":
+                    raise RuntimeError(st.get("error"))
+                time.sleep(0.5)
+            return c.get(f"{base}/api/job/{jid}/download").content
 
     def _terrain_zip(self, project: dict, mode: str, job: dict) -> bytes:
         base = self.url("terrain")
