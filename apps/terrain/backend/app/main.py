@@ -338,7 +338,7 @@ def tex_ensure(req: dict):
 
 @app.get("/api/textures/cache")
 def tex_cache():
-    return {"items": texlib.cached()}
+    return {"items": texlib.cached(), **texlib.diagnostics()}
 
 
 @app.get("/api/textures/file/{provider}/{asset_id}/{name}")

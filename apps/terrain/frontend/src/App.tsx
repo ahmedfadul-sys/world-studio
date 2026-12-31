@@ -1106,9 +1106,9 @@ export default function App() {
           {job?.state === "error" && <div className="msg error">{job.error}</div>}
           {job?.state === "done" && <p className="hint">اكتمل التصدير وتم التنزيل.</p>}
           {embedded && <>
-            <h2>العالم مع المنشآت (World Studio)</h2>
-            <p className="hint">يُصدَّر مجلد واحد: <b>terrain/</b> (المربعات + build.json) و<b>sites/</b> (ملف GLB لكل منشأة رسمتها في BIM Builder) و<b>sites.json</b> و<b>sites_placement.tscn</b> لـ Godot. المنشآت المرتبطة: {project.sites.filter((s) => s.bim_project).length} من {project.sites.length}.</p>
-            <button className="primary" disabled={hasErrors} onClick={() => exportWorld("tiles")}>{hasErrors ? "أصلح الأخطاء أولاً" : "تصدير العالم + المنشآت (مربعات)"}</button>
+            <h2>تصدير شامل: العالم + المنشآت + المراحل (World Studio)</h2>
+            <p className="hint">يُصدَّر مجلد واحد: <b>terrain/</b> (المربعات + build.json) و<b>sites/</b> (ملف GLB لكل منشأة رسمتها في BIM Builder) و<b>sites.json</b> و<b>sites_placement.tscn</b> لـ Godot، و<b>World_Game/</b> بمراحل Godot (كل منشأة داخل مرحلتها) إن رسمت مراحل — لا حاجة لتصدير منفصل. المنشآت المرتبطة: {project.sites.filter((s) => s.bim_project).length} من {project.sites.length}.</p>
+            <button className="primary" disabled={hasErrors} onClick={() => exportWorld("tiles")}>{hasErrors ? "أصلح الأخطاء أولاً" : "تصدير الكل (عالم + منشآت + مراحل)"}</button>
             <button disabled={hasErrors} onClick={() => exportWorld("single")}>نفس التصدير بصورة واحدة</button></>}
           </details>
           <h2>قياس الأداء</h2>

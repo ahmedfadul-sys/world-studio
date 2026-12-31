@@ -56,9 +56,19 @@ def availability(force: bool = False) -> dict:
 
 def _kill(proc: subprocess.Popen) -> None:
     try:
-        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-    except (ProcessLookupError, PermissionError, AttributeError, OSError):
+        import psutil
+        parent = psutil.Process(proc.pid)
+        for v in [*parent.children(recursive=True), parent]:
+            try:
+                v.kill()
+            except psutil.Error:
+                pass
+    except Exception:  # noqa: BLE001  (psutil غائب أو العملية انتهت)
+        pass
+    try:
         proc.kill()
+    except OSError:
+        pass
     try:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:  # pragma: no cover

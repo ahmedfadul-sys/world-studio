@@ -44,9 +44,20 @@ def _tree_rss(pid: int) -> float:
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill Blender and every child it spawned. Cross-platform: os.killpg does not exist on Windows."""
     try:
-        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
+        parent = psutil.Process(proc.pid)
+        victims = [*parent.children(recursive=True), parent]
+    except psutil.Error:
+        victims = []
+    for v in victims:
+        try:
+            v.kill()
+        except psutil.Error:
+            pass
+    try:
+        proc.kill()
+    except OSError:
         pass
     try:
         proc.wait(timeout=5)

@@ -52,6 +52,60 @@ def data_root() -> Path:
     return p
 
 
+def legacy_roots() -> List[Path]:
+    """أماكن كاش قديمة/شقيقة (تشغيل مباشر ~/.terrainforge أو تحت World Studio أو مسارات إضافية) تُفحص قبل الشبكة، فتعمل الخامات المنزّلة أوفلاين."""
+    cands: List[Path] = [Path.home() / ".terrainforge" / "textures"]
+    for var in ("LOCALAPPDATA", "XDG_DATA_HOME"):
+        v = os.environ.get(var)
+        if v:
+            cands.append(Path(v) / "WorldStudio" / "data" / "terrain" / "textures")
+    sh = os.environ.get("STUDIO_HOME")
+    if sh:
+        cands.append(Path(sh) / "data" / "terrain" / "textures")
+    for extra in os.environ.get("TERRAIN_TEXTURE_CACHE_DIRS", "").split(os.pathsep):
+        if extra.strip():
+            cands.append(Path(extra.strip()))
+    main = data_root().resolve()
+    out, seen = [], {main}
+    for c in cands:
+        try:
+            r = c.resolve()
+        except OSError:
+            continue
+        if r not in seen and r.is_dir():
+            seen.add(r)
+            out.append(r)
+    return out
+
+
+def _adopt(pid: str, aid: str) -> bool:
+    """إن وُجدت الخامة في كاش قديم تُنسخ إلى الكاش الحالي (مرة واحدة). تُعيد True عند النجاح."""
+    import shutil
+    dest = pack_dir(pid, aid)
+    if (dest / "source.json").is_file():
+        return True
+    for root in legacy_roots():
+        src = root / pid / aid
+        if (src / "source.json").is_file():
+            tmp = dest.with_name(dest.name + ".adopt")
+            try:
+                if tmp.exists():
+                    shutil.rmtree(tmp)
+                shutil.copytree(src, tmp)
+                if dest.exists():
+                    shutil.rmtree(dest)
+                tmp.rename(dest)
+                return True
+            except OSError:
+                continue
+    return False
+
+
+def diagnostics() -> dict:
+    return {"cache": str(data_root()), "cached": len(cached()), "also_searched": [str(r) for r in legacy_roots()],
+            "legacy_found": sum(1 for r in legacy_roots() for _ in r.glob("*/*/source.json"))}
+
+
 def allowed_hosts() -> tuple:
     extra = os.environ.get("TERRAIN_TEXTURE_HOSTS", "")
     return DEFAULT_HOSTS + tuple(h.strip().lower() for h in extra.split(",") if h.strip())
@@ -276,6 +330,7 @@ def fetch(pid: str, aid: str) -> dict:
     dest = pack_dir(pid, aid)
     with _locks.setdefault(f"{pid}/{aid}", threading.Lock()):
         src = dest / "source.json"
+        _adopt(pid, aid)
         if src.is_file():
             return {**json.loads(src.read_text("utf-8")), "cached": True, "folder": str(dest)}
         tmp = dest.with_name(dest.name + ".part")
@@ -328,6 +383,8 @@ def resolve_pack(pack: Optional[str]) -> Optional[str]:
     if not m or m.group(1) not in PROVIDERS:
         return pack
     d = pack_dir(m.group(1), m.group(2))
+    if not (d / "source.json").is_file():
+        _adopt(m.group(1), m.group(2))
     return str(d) if (d / "source.json").is_file() else pack
 
 
@@ -342,7 +399,10 @@ def ensure(refs) -> List[dict]:
             r = fetch(m.group(1), m.group(2))
             out.append({"ref": ref, "ok": True, "cached": r.get("cached", False)})
         except TexError as e:
-            out.append({"ref": ref, "ok": False, "error": str(e)})
+            msg = str(e)
+            if "الاتصال" in msg:
+                msg = f"الخامة {ref} ليست في الكاش ({data_root()}) ولا يوجد إنترنت لتنزيلها. نزّلها مرة واحدة مع الاتصال."
+            out.append({"ref": ref, "ok": False, "error": msg})
     return out
 
 
