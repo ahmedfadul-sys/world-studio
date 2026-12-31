@@ -143,6 +143,14 @@ func _surfaces(level: Node3D, root_dir: String) -> void:
 		if mi.mesh == null:
 			continue
 		for i in mi.mesh.get_surface_count():
+			var ov := mi.get_surface_override_material(i)
+			if ov is ShaderMaterial and ov.has_meta("tf_pbr"):
+				# مادة PBR الخاصة بالتضاريس: بلل وثلج عبر باراميترات الشادر نفسه.
+				if WET_GROUND:
+					ov.set_shader_parameter("wet", INTENSITY)
+				if SNOW_COVER > 0.0:
+					ov.set_shader_parameter("snow", SNOW_COVER)
+				continue
 			var mat := mi.mesh.surface_get_material(i)
 			if mat is BaseMaterial3D:
 				var d := mat.duplicate() as BaseMaterial3D

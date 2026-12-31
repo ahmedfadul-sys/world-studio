@@ -401,6 +401,14 @@ export default function App() {
   const [texMeta, setTexMeta] = useState<Record<string, TexRecord>>({});
   const refreshTexMeta = () => { texCache().then((l) => setTexMeta(Object.fromEntries(l.map((r) => [r.ref, r])))).catch(() => undefined); };
   useEffect(refreshTexMeta, []); // eslint-disable-line
+  const QUICK_MATS: [string, string, string][] = [["grass", "grass", "#5c8a3c"], ["rock", "rock", "#7b7468"], ["sand", "sand", "#d8c690"], ["dirt", "dirt", "#8b7355"], ["snow", "snow", "#f2f5f7"], ["gravel", "gravel", "#9a9488"], ["mud", "mud", "#6b5338"], ["farmland", "farmland soil", "#b09a4a"]];
+  const [allProg, setAllProg] = useState<string | null>(null);
+  /** نقرة واحدة لكل المواد: ينزّل خامات PBR (CC0) للمواد التي بلا خامة، واحدة بعد الأخرى. */
+  const quickAll = async () => {
+    const todo = QUICK_MATS.filter(([id]) => !mats.find((m) => m.id === id)?.pack);
+    for (let i = 0; i < todo.length; i++) { setAllProg(`${i + 1}/${todo.length} · ${todo[i][0]}`); await quickTex(todo[i][0], todo[i][1], todo[i][2]); }
+    setAllProg(null);
+  };
   /** نقرة واحدة: ينزّل خامة CC0 مناسبة للمادة المدمجة (عشب، صخر…) ويطبّقها فوراً على كل المعالم التي تستعملها. */
   const quickTex = async (id: string, query: string, color: string, replace = false) => {
     setErr(null); setQuickBusy(id);
@@ -775,6 +783,8 @@ export default function App() {
           <h2>المواد والألوان</h2>
           <div className="quicktex">
             <p className="hint">لكل مادة خامتها من Poly Haven (CC0). «تنزيل وتطبيق» يجلبها ويطبّقها فوراً على كل المعالم.</p>
+            {!mats.some((m) => m.pack) && <p className="hint warn">الألوان الحالية صافية بلا تفاصيل. نزّل خامات PBR (لون + Normal + Roughness + ارتفاع) لتبدو التضاريس واقعية.</p>}
+            <button className="primary" disabled={quickBusy !== null || allProg !== null} onClick={quickAll}>{allProg ? `جارٍ التنزيل ${allProg}…` : "تنزيل كل الخامات الواقعية (Poly Haven)"}</button>
             {([["grass", "عشب", "grass", "#5c8a3c"], ["rock", "صخر", "rock", "#7b7468"], ["sand", "رمل", "sand", "#d8c690"], ["dirt", "تراب", "dirt", "#8b7355"], ["snow", "ثلج", "snow", "#f2f5f7"], ["gravel", "حصى", "gravel", "#9a9488"], ["mud", "طين", "mud", "#6b5338"], ["farmland", "أرض زراعية", "farmland soil", "#b09a4a"]] as const).map(([id, label, q, col]) => {
               const pack = mats.find((m) => m.id === id)?.pack ?? null;
               const rec = pack ? texMeta[pack] : undefined;

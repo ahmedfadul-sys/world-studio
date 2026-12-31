@@ -237,7 +237,7 @@ def _pack(gltf: dict, bin_: bytes) -> bytes:
 
 
 def build_glb(project, resolution: int = 1025, tex_px: int = 2048, jpeg_quality: int = 90,
-              progress: Callable[[str, float], None] = lambda s, f: None, region=None, clip_poly=None, collision=False) -> Tuple[bytes, dict]:
+              progress: Callable[[str, float], None] = lambda s, f: None, region=None, clip_poly=None, collision=False, pbr_out: Optional[dict] = None) -> Tuple[bytes, dict]:
     """يبني الملف. يعيد (bytes، تقرير: عدد الرؤوس/المثلثات، تقرير الخبز، الاعتمادات)."""
     from . import texlib
     resolution = int(min(max(resolution, 65), MAX_GLB_RES))
@@ -254,6 +254,8 @@ def build_glb(project, resolution: int = 1025, tex_px: int = 2048, jpeg_quality:
     Z = eng.grid(xs, ys)
     progress("المواد", 0.25)
     pt, _ = paint(project, eng, Z, xs, ys)
+    if pbr_out is not None:                                  # لمادة Godot PBR: نفس أوزان المواد والمنطقة
+        pbr_out.update(pt=pt, region=(rx0, ry0, rx1, ry1), grid_nx=pt.shape[1])
     progress("خبز الخامة", 0.4)
     img, bake = bake_albedo(project, pt, xs, ys, tex_px, lambda f: progress("خبز الخامة", 0.4 + 0.4 * f), region=(rx0, ry0, rx1, ry1))
     ok, jpg = cv2.imencode(".jpg", img[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, int(jpeg_quality)])

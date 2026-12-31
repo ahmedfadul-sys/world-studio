@@ -1,3 +1,4 @@
+import { applyTerrainPbr } from "./pbrPreview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -16,7 +17,7 @@ import type { Project } from "./types";
 
 interface Scene3D {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; env: THREE.Texture | null; bg: THREE.Texture | null;
-  world: THREE.Group | null; markers: THREE.Group; terrain: THREE.Mesh | null; center: THREE.Vector3; span: number; scatter: ScatterView | null; fx: WindFx; water: WaterFx; sky: SkyFx; weather: WeatherFx;
+  world: THREE.Group | null; pbrOff: (() => void) | null; markers: THREE.Group; terrain: THREE.Mesh | null; center: THREE.Vector3; span: number; scatter: ScatterView | null; fx: WindFx; water: WaterFx; sky: SkyFx; weather: WeatherFx;
 }
 
 function disposeTree(o: THREE.Object3D) {
@@ -92,7 +93,7 @@ export default function World3D({ project, onClose }: { project: Project; onClos
     scene.add(sun, sun.target);
     const markers = new THREE.Group(); scene.add(markers);
     const fx = new WindFx(); scene.add(fx.group); fx.setWind(windRef.current);
-    S.current = { renderer, scene, camera, controls, sun, hemi, env: null, bg: null, world: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000, scatter: null, fx, water: new WaterFx(), sky: new SkyFx(), weather: new WeatherFx() };
+    S.current = { renderer, scene, camera, controls, sun, hemi, env: null, bg: null, world: null, pbrOff: null, markers, terrain: null, center: new THREE.Vector3(), span: 1000, scatter: null, fx, water: new WaterFx(), sky: new SkyFx(), weather: new WeatherFx() };
     scene.add(S.current.sky.dome, S.current.weather.group);
     try { if (localStorage.getItem("tf_debug")) (window as unknown as { __tf3d: unknown }).__tf3d = S.current; } catch { /* بلا تخزين */ }
     const fit = () => {
@@ -153,6 +154,8 @@ export default function World3D({ project, onClose }: { project: Project; onClos
         if (m.isMesh && m.name.startsWith("Terrain")) { terrain = m; const mt = m.material as THREE.MeshStandardMaterial; if (mt.map) mt.map.anisotropy = maxAniso; }
       });
       s.terrain = terrain;
+      s.pbrOff?.(); s.pbrOff = null;
+      if (terrain && r.pbrKey) applyTerrainPbr(terrain, r.pbrKey, maxAniso, ac.signal).then((off) => { if (S.current === s && s.terrain === terrain) s.pbrOff = off; else off?.(); }).catch(() => undefined);   // فشلها يُبقي الصورة المخبوزة
       const box = new THREE.Box3().setFromObject(world), size = box.getSize(new THREE.Vector3());
       s.span = Math.max(size.x, size.z, 1); box.getCenter(s.center);
       // علامات المنشآت ونقاط الاهتمام (العقد الفارغة في الملف) كمخاريط ملوّنة بحجم يتناسب مع العالم
