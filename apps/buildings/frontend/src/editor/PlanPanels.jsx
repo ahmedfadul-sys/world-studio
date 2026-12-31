@@ -4,7 +4,7 @@ import { clearVegetation, generateTown, MAX_FLOORS, MIN_WALL_M, TOWN_DEFAULTS, V
 import { useApp } from '../store.jsx'
 import { Card, Field, NumField, Select, Toggle } from '../ui.jsx'
 import { fromM } from '../model.js'
-import { addLine, applyPlot, cellsOf, createGrid, DEFAULT_SPEC, patchLine, removeLine, ROOFS } from '../cityplan.js'
+import { addLine, applyPlot, BLOCK_DEFAULTS, cellsOf, createBlocks, createGrid, DEFAULT_SPEC, patchLine, removeLine, ROOFS } from '../cityplan.js'
 
 /** Options bar of the city-plan tool: site shape/size, spacing between lines, offsets, (re)create the grid. */
 export function PlanBar() {
@@ -36,6 +36,7 @@ export function PlanBar() {
         </>
       )}
       <button type="button" className="btn small primary" onClick={create} data-testid="plan-create">{plan ? t('cp_rebuild') : t('cp_create')}</button>
+      <button type="button" className="btn small primary" onClick={() => app.set({ dialog: 'blocks' })} data-testid="plan-blocks">{t('bk_open')}</button>
       <button type="button" className="btn small" disabled={!plan} onClick={() => app.set({ dialog: 'town' })} data-testid="plan-town">{t('tw_open')}</button>
       <span className="opt-hint muted small">{t('hint_plots')}</span>
     </div>
@@ -198,6 +199,39 @@ export function TownDialog({ onClose }) {
         <button type="button" className="btn small" onClick={app.undo}>{t('undo')}</button>
       </div>
       {stats && <p className="vl-sum" data-testid="town-stats">{stats.buildings} {t('tw_buildings')} · {stats.round} {t('tw_round_n')} · {stats.empty} {t('tw_empty_n')} · {stats.ruined} {t('tw_ruined_n')} · {stats.vegetation} {t('tw_veg_n')}</p>}
+    </Dialog>
+  )
+}
+
+/** Residential blocks: rows of attached houses with a street on every side of each block. */
+export function BlocksDialog({ onClose }) {
+  const app = useApp()
+  const { t, project } = app
+  const [o, setO] = useState({ ...BLOCK_DEFAULTS })
+  const [stats, setStats] = useState(null)
+  const up = (patch) => setO((x) => ({ ...x, ...patch }))
+  const num = (k, label, min, max, step) => <Field label={label}><NumField value={o[k]} min={min} max={max} step={step} decimals={step === 1 ? 0 : undefined} onChange={(v) => up({ [k]: step === 1 ? Math.round(v) : v })} /></Field>
+  const run = () => {
+    if (project.city_plan?.lines?.length && !window.confirm(t('bk_confirm'))) return
+    const r = createBlocks(project, o)
+    app.edit(() => r.project)
+    app.set({ plotSel: {} })
+    setStats(r.stats)
+  }
+  return (
+    <Dialog title={t('bk_title')} onClose={onClose} testid="blocks-dialog">
+      <p className="muted small">{t('bk_hint')}</p>
+      <div className="row wrap">
+        {num('houses', t('bk_houses'), 1, 40, 1)}{num('rows', t('bk_rows'), 1, 4, 1)}
+        {num('house_w_m', t('bk_house_w'), 3, 30)}{num('house_d_m', t('bk_house_d'), 4, 40)}
+      </div>
+      <div className="row wrap">{num('blocks_x', t('bk_blocks_x'), 1, 8, 1)}{num('blocks_y', t('bk_blocks_y'), 1, 8, 1)}{num('street_w_m', t('cp_street_w'), 3, 30)}{num('sidewalk_m', t('cp_street_sw'), 0, 6)}</div>
+      <div className="row wrap">{num('floors', t('bk_floors'), 1, 6, 1)}<Select label={t('bk_roof')} value={o.roof} onChange={(roof) => up({ roof })} options={ROOFS.map((r) => ({ value: r, label: r }))} /></div>
+      <div className="row wrap">
+        <button type="button" className="btn primary" onClick={run} data-testid="blocks-run">{t('bk_generate')}</button>
+        <button type="button" className="btn small" onClick={app.undo}>{t('undo')}</button>
+      </div>
+      {stats && <p className="vl-sum" data-testid="blocks-stats">{stats.blocks} {t('bk_blocks')} · {stats.houses} {t('tw_buildings')} · {stats.streets} {t('bk_streets')} · {stats.size_m[0]}×{stats.size_m[1]} m</p>}
     </Dialog>
   )
 }

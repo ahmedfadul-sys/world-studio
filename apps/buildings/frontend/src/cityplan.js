@@ -2,7 +2,7 @@
 // كل الحسابات هنا بالمتر (إحداثيات محلية مركزها (0,0))؛ التحويل لوحدة المشروع يتم فقط عند إنشاء العناصر.
 import { fromM, makeElement, polygonArea, pointInPolygon } from './model.js'
 import { ensureLevels } from './tower.js'
-import { makeRoad } from './roads.js'
+import { ensureRoadMaterials, makeRoad } from './roads.js'
 
 const r2 = (v) => Math.round(v * 100) / 100
 const r6 = (v) => Math.round(v * 1e6) / 1e6
@@ -298,4 +298,48 @@ export function createGrid(project, patch = {}) {
   const base = project.city_plan || planFromSite(project.site)
   const plan = { ...base, ...patch }
   return { ...project, city_plan: { ...plan, lines: makeGrid(plan) }, elements: syncStreets(project, { ...plan, lines: [] }) }
+}
+
+// ------------------------------------------------------------------ residential blocks
+export const BLOCK_DEFAULTS = { houses: 10, house_w_m: 8, house_d_m: 14, rows: 1, blocks_x: 2, blocks_y: 2, street_w_m: 8, sidewalk_m: 2, floors: 2, wall_height_m: 3.2, roof: 'flat' }
+
+/**
+ * Residential blocks: each block is `rows` rows of `houses` attached houses (no gap between them), and a street runs on all four sides
+ * of every block (front, back, left, right). Replaces the whole plan (bounds, lines, houses) and builds the houses + streets.
+ */
+export function createBlocks(project, o0 = {}) {
+  const o = { ...BLOCK_DEFAULTS, ...o0 }
+  const pull = o.street_w_m / 2 + o.sidewalk_m
+  const bw = o.houses * o.house_w_m, bd = o.rows * o.house_d_m
+  const px = bw + 2 * pull, py = bd + 2 * pull          // distance between neighbouring street centre-lines
+  const W = o.blocks_x * px + 2 * pull, L = o.blocks_y * py + 2 * pull   // outer streets sit one margin inside the edge
+  const plan = { bounds_shape: 'rect', bounds_w_m: r2(W), bounds_l_m: r2(L), bounds_rot_deg: 0, spacing_x_m: r2(px), spacing_y_m: r2(py), offset_x_m: 0, offset_y_m: 0, lines: [], plots: {} }
+  const lines = []
+  const st = (axis, pos, id) => lines.push({ id, axis, pos: r2(pos), kind: 'street', width_m: o.street_w_m, sidewalk_m: o.sidewalk_m })
+  const dv = (axis, pos, id) => lines.push({ id, axis, pos: r2(pos), kind: 'line', width_m: 8, sidewalk_m: 2 })
+  const x0 = -W / 2 + pull, y0 = -L / 2 + pull          // first street centre-lines
+  for (let i = 0; i <= o.blocks_x; i++) {
+    const sx = x0 + i * px
+    st('x', sx, `sx${i}`)
+    if (i < o.blocks_x) for (let k = 1; k < o.houses; k++) dv('x', sx + pull + k * o.house_w_m, `hx${i}_${k}`)
+  }
+  for (let j = 0; j <= o.blocks_y; j++) {
+    const sy = y0 + j * py
+    st('y', sy, `sy${j}`)
+    if (j < o.blocks_y) for (let k = 1; k < o.rows; k++) dv('y', sy + pull + k * o.house_d_m, `hy${j}_${k}`)
+  }
+  plan.lines = lines
+  let p = { ...project, city_plan: plan, elements: syncStreets({ ...project, elements: project.elements.filter((e) => !String(e.id).startsWith('cp')) }, plan) }
+  p = { ...p, materials: ensureRoadMaterials(p.materials || [], ['asphalt']) }
+  const spec = { ...DEFAULT_SPEC, mode: 'auto', floors: o.floors, wall_height_m: o.wall_height_m, roof: o.roof, setback_m: 0 }
+  const plots = {}
+  let built = 0
+  for (const c of cellsOf(plan)) {
+    const q = applyPlot(p, c, spec)
+    if (q.error) continue
+    p = { ...q, city_plan: p.city_plan }
+    plots[c.key] = spec
+    built++
+  }
+  return { project: { ...p, city_plan: { ...p.city_plan, plots } }, stats: { blocks: o.blocks_x * o.blocks_y, houses: built, streets: lines.filter((l) => l.kind === 'street').length, size_m: [r2(W), r2(L)] } }
 }
