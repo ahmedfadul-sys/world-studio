@@ -107,3 +107,16 @@ describe('streets and buildings', () => {
     const o = outlineOf(circle()); expect(Math.hypot(...o[7])).toBeCloseTo(90, 3)
   })
 })
+
+describe('residential blocks', () => {
+  it('builds attached rows with streets on all four sides', async () => {
+    const { createBlocks, cellsOf } = await import('./cityplan.js')
+    const r = createBlocks({ ...proj(), materials: [] }, { houses: 10, blocks_x: 1, blocks_y: 1 })
+    expect(r.stats.houses).toBe(10)
+    expect(r.stats.streets).toBe(4)
+    expect(r.project.elements.filter((e) => e.type === 'road')).toHaveLength(4)
+    const cells = cellsOf(r.project.city_plan)
+    expect(cells).toHaveLength(10)
+    for (let i = 1; i < cells.length; i++) expect(Math.abs(cells[i].rect.x0 - cells[i - 1].rect.x1) < 1e-6 || Math.abs(cells[i].rect.x1 - cells[i - 1].rect.x0) < 1e-6).toBe(true)
+  })
+})
