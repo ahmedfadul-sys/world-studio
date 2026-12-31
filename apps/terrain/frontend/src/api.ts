@@ -89,10 +89,10 @@ export async function startLevelsExport(project: Project): Promise<{ job_id: str
 export async function worldJobStatus(id: string): Promise<{ state: "running" | "done" | "error"; done: number; total: number; error: string | null; stage: string | null }> {
   return (await fetch(`/api/job/${id}`)).json();
 }
-export async function previewGlb(project: Project, res: number, tex: number, signal?: AbortSignal): Promise<{ data: ArrayBuffer; vertices: number; triangles: number }> {
+export async function previewGlb(project: Project, res: number, tex: number, signal?: AbortSignal): Promise<{ data: ArrayBuffer; vertices: number; triangles: number; pbrKey: string | null }> {
   const r = await post(`/api/preview-glb?res=${res}&tex=${tex}`, project, signal);
   const rep = JSON.parse(r.headers.get("X-TF-Report") ?? "{}");
-  return { data: await r.arrayBuffer(), vertices: rep.vertices ?? 0, triangles: rep.triangles ?? 0 };
+  return { data: await r.arrayBuffer(), vertices: rep.vertices ?? 0, triangles: rep.triangles ?? 0, pbrKey: r.headers.get("X-TF-PBR") };
 }
 
 // ── خامات CC0 (1K) ──

@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, math, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod, weather as weather_mod, audio as audio_mod
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod, terrainmat, materials as materials_mod, weather as weather_mod, audio as audio_mod
 
 ROOT = "World_Game"
 
@@ -24,6 +24,14 @@ func _ready() -> void:
 		nat.set_script(load(loader_path))
 		add_child(nat)
 		nat.call("build", base, base.get_base_dir())
+	# مادة التضاريس PBR (أقنعة توزيع + Albedo/Normal/Roughness لكل مادة) تحلّ محل الصورة المخبوزة.
+	var tpbr_path := base.get_base_dir() + "/tools/terrain_pbr.gd"
+	if ResourceLoader.exists(tpbr_path):
+		var tp := Node.new()
+		tp.name = "TerrainPBR"
+		tp.set_script(load(tpbr_path))
+		add_child(tp)
+		tp.call("setup", self, base, base.get_base_dir())
 	# شادر الماء (عمق + انكسار + رغوة) على أسطح TF_Water.
 	var water_path := base.get_base_dir() + "/tools/water_setup.gd"
 	if ResourceLoader.exists(water_path):
@@ -170,6 +178,8 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
     progress("حساب مواضع النباتات والصخور", 0.0)
     sc_all = scatterdata.compute(project, min(max(project.export.mask_px, 257), 1025))
     sc_meta = []
+    pbr_shared, pbr_layers = {}, {}              # خامات PBR المشتركة بين المراحل (تُكتب مرة واحدة)
+    pbr_shared, pbr_layers = {}, {}              # خامات PBR المشتركة بين المراحل (تُكتب مرة واحدة)
     mreps = {}                                   # موديل → (سجل، تقرير) لما هو منزَّل وصالح؛ يُحسب مرة قبل كتابة المراحل (التصادم يحتاج أبعاده)
     for sp in project.scatter.species:
         if sp.model and sp.model not in mreps:
@@ -183,8 +193,14 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
         for i, lv in enumerate(project.levels):
             folder = level_folder(i)
             reg = (lv.x_m, lv.y_m, lv.x_m + lv.w_m, lv.y_m + lv.h_m)
-            data, rep = glb_mod.build_glb(project, resolution, tex_px, jpeg_quality=88, collision=True, region=reg, clip_poly=lv.points,
+            pbr = {}
+            data, rep = glb_mod.build_glb(project, resolution, tex_px, jpeg_quality=88, collision=True, region=reg, clip_poly=lv.points, pbr_out=pbr,
                                           progress=lambda s, f, i=i: progress(f"المرحلة {i + 1}/{n}: {s}", (i + f) / n))
+            if pbr.get("pt") is not None:
+                lf, lrep = terrainmat.level_files(project, pbr["pt"], pbr["region"], pbr["grid_nx"], materials_mod.library(project), f"{ROOT}/{folder}", pbr_shared, ROOT)
+                for rel, blob in lf.items():
+                    z.writestr(rel, blob)
+                pbr_layers[folder] = lrep["layers"]
             mk = rep["markers"]
             if lv.points:
                 from .glb import _in_poly
@@ -229,6 +245,10 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
             meta.append(info)
         # لا project.godot ولا كاميرا نشطة: المجلد يُدمج في لعبتك مباشرة. كاميرا الطيران اختيارية للمعاينة فقط.
         z.writestr(f"{ROOT}/tools/nature_loader.gd", naturegd.NATURE_GD)
+        if pbr_shared:
+            z.writestr(f"{ROOT}/tools/terrain_pbr.gd", terrainmat.SETUP_GD)
+            for rel, blob in pbr_shared.items():
+                z.writestr(f"{ROOT}/{rel}", blob)
         for rel, txt in waterfx.files(project).items():
             z.writestr(f"{ROOT}/{rel}", txt)
         for rel, txt in wind_mod.files(project).items():
@@ -271,4 +291,4 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
                    + (sky_note + "\n" if sky_note else "") +
                    "الرياح: wind/wind_sway.gdshader (اهتزاز الأشجار والأعشاب) وwind/wind_particles.gd (غبار وأوراق تتبع اللاعب) وwind/wind.json بإعداداتك.\n"
                    "كل مرحلة تبدأ من (0,0,0): X شرقاً و -Z شمالاً. موضعها في العالم الواحد في world_levels.json.\n")
-    return {"levels": meta, "quality": project.lighting.quality, "sky": lt["hdri"]["id"] if lt["hdri"] else None, "note": sky_note or None, "models": sorted(used_models)}
+    return {"levels": meta, "quality": project.lighting.quality, "sky": lt["hdri"]["id"] if lt["hdri"] else None, "note": sky_note or None, "models": sorted(used_models), "terrain_pbr": pbr_layers}

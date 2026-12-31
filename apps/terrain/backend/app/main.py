@@ -268,8 +268,42 @@ def export_levels_start(p: Project):
 def preview_glb(p: Project, res: int = Query(257, ge=65, le=513), tex: int = Query(1024, ge=256, le=2048)):
     """GLB خفيف لنافذة المعاينة (نفس مسار التصدير بدقة أقل) — ما تراه هو ما سيُصدَّر."""
     _check(p, 257)
-    data, rep = glb_mod.build_glb(p, res, tex, jpeg_quality=80)
-    return Response(data, media_type="model/gltf-binary", headers={"X-TF-Report": json.dumps({k: rep[k] for k in ("vertices", "triangles")})})
+    pbr = {}
+    data, rep = glb_mod.build_glb(p, res, tex, jpeg_quality=80, pbr_out=pbr)
+    headers = {"X-TF-Report": json.dumps({k: rep[k] for k in ("vertices", "triangles")})}
+    try:                                                # مادة PBR للمعاينة (اختيارية: الفشل لا يمنع المعاينة)
+        from . import terrainmat, materials as materials_mod
+        b = terrainmat.preview_bundle(p, pbr["pt"], pbr["region"], pbr["grid_nx"], materials_mod.library(p)) if pbr.get("pt") is not None else None
+        if b:
+            key = uuid.uuid4().hex[:12]
+            _PBR[key] = b
+            while len(_PBR) > 3:
+                _PBR.pop(next(iter(_PBR)))
+            headers["X-TF-PBR"] = key
+    except Exception:  # noqa: BLE001
+        pass
+    return Response(data, media_type="model/gltf-binary", headers=headers)
+
+
+_PBR: dict = {}
+
+
+@app.get("/api/pbr/{key}/{name}")
+def pbr_file(key: str, name: str):
+    b = _PBR.get(key)
+    if b is None:
+        raise HTTPException(404, detail="انتهت صلاحية حزمة الخامات؛ أعد تحميل المعاينة")
+    if name == "cfg":
+        return b["cfg"]
+    blob = {"alb": b["alb"], "nrh": b["nrh"]}.get(name)
+    if blob is None and name.startswith("splat"):
+        try:
+            blob = b["splats"][int(name[5:])]
+        except (ValueError, IndexError):
+            raise HTTPException(404)
+    if blob is None:
+        raise HTTPException(404)
+    return Response(blob, media_type="application/octet-stream")
 
 
 # ───────────── خامات CC0 مفتوحة (1K) ─────────────
