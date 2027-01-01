@@ -5,7 +5,9 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
-from . import build as build_mod, export as export_mod, presets, savefile, textures
+import re
+from fastapi.responses import FileResponse
+from . import build as build_mod, export as export_mod, packs, presets, savefile, texlib, textures
 from .schemas import Stage
 
 app = FastAPI(title="Platformer Studio")
@@ -89,6 +91,46 @@ async def save_write(request: Request, token: str = Query(...)):
     except KeyError as e:
         raise HTTPException(400, str(e))
     return {"path": str(p)}
+
+
+# ───────────── خامات واقعية CC0 (Poly Haven / ambientCG) ─────────────
+def _tex_call(fn, *a):
+    try:
+        return fn(*a)
+    except texlib.TexError as e:
+        raise HTTPException(422, detail=str(e))
+
+
+@app.get("/api/textures/providers")
+def tex_providers():
+    return [{"id": k, "title": v.title, "credit": v.credit, "license": texlib.LICENSE_ID, "resolution": texlib.RESOLUTION} for k, v in texlib.PROVIDERS.items()]
+
+
+@app.get("/api/textures/search")
+def tex_search(provider: str, q: str = "", limit: int = 24):
+    return {"results": _tex_call(texlib.search, provider, q, limit)}
+
+
+@app.post("/api/textures/fetch")
+def tex_fetch(req: dict):
+    r = _tex_call(texlib.fetch, str(req.get("provider", "")), str(req.get("asset_id", "")))
+    return {**r, "ref": texlib.make_ref(r["provider"], r["id"])}
+
+
+@app.get("/api/textures/cache")
+def tex_cache():
+    return {"items": [{**i, "ref": texlib.make_ref(i["provider"], i["id"])} for i in texlib.cached()], **texlib.diagnostics()}
+
+
+@app.get("/api/pack/{provider}/{asset_id}/{kind}")
+def pack_map(provider: str, asset_id: str, kind: str):
+    """خريطة PBR (albedo/normal/rough) لمعاينة المتصفح."""
+    if kind not in ("albedo", "normal", "rough"):
+        raise HTTPException(404, "نوع غير معروف")
+    f = packs.find(_tex_call(texlib.make_ref, provider, asset_id), kind)
+    if not f:
+        raise HTTPException(404, "الخامة غير منزَّلة على هذا الجهاز")
+    return FileResponse(f, headers={"Cache-Control": "public, max-age=3600"})
 
 
 _DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"

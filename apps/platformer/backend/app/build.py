@@ -37,7 +37,7 @@ def ground_mesh(stage: Stage, cl: dict, gy: float) -> dict | None:
     uv = np.stack([pos[:, 0], pos[:, 2]], 1) / g.tile_m
     idx = np.array([[0, 1, 2], [0, 2, 3]], np.uint32)
     return {"pos": pos, "uv": uv.astype(np.float32), "idx": idx, "normal": np.tile(np.array([0, 1, 0], np.float32), (4, 1)),
-            "meta": {"style": "ground", "part": g.kind, "surface": g.surface, "a": g.color_a, "b": g.color_b, "tile": g.tile_m, "rough": 0.25 if g.kind == "sea" else 0.95,
+            "meta": {"style": "ground", "part": g.kind, "surface": g.surface, "pack": g.pack, "a": g.color_a, "b": g.color_b, "tile": g.tile_m, "rough": 0.25 if g.kind == "sea" else 0.95,
                      "alpha": g.alpha if g.kind == "sea" else 1.0}}
 
 

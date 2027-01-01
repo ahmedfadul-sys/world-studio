@@ -34,3 +34,13 @@ export async function download(blob: Blob, name: string): Promise<string | null>
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   return "مجلد التنزيلات في المتصفح";
 }
+
+// ── خامات واقعية CC0 (Poly Haven) ──
+export interface TexHit { provider: string; id: string; name: string; categories: string[]; thumb: string | null; page: string }
+export async function texSearch(provider: string, q: string): Promise<TexHit[]> {
+  const r = await fetch(`/api/textures/search?provider=${encodeURIComponent(provider)}&q=${encodeURIComponent(q)}&limit=30`);
+  if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).detail as string) ?? `${r.status}`);
+  return (await r.json()).results;
+}
+export async function texFetch(provider: string, asset_id: string): Promise<{ ref: string; name: string }> { return (await post("/api/textures/fetch", { provider, asset_id })).json(); }
+export const packUrl = (ref: string, kind: "albedo" | "normal" | "rough") => { const m = /^cc0:([a-z0-9]+)\/(.+)$/.exec(ref); return m ? `/api/pack/${m[1]}/${m[2]}/${kind}` : ""; };

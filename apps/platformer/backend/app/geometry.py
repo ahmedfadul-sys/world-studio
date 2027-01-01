@@ -352,17 +352,17 @@ def build_track(stage: Stage, cl: dict) -> dict:
         idx = np.arange(i0, i1 + 1)
         lip = min(st.lip_width_m, float(cl["width"][idx].min()) / 2 - 0.05) if st.lip_width_m > 0 else 0.0
         d = st.wall_depth_m
-        meta_top = {"style": sname, "part": "top", "surface": st.surface, "a": st.color_a, "b": st.color_b, "tile": st.tile_m, "rough": st.roughness}
+        meta_top = {"style": sname, "part": "top", "surface": st.surface, "pack": st.pack, "a": st.color_a, "b": st.color_b, "tile": st.tile_m, "rough": st.roughness}
         if lip > 0.01:
             prof = [(-1, lip, 0.0), (1, -lip, 0.0)]
             p, uv, ix = sweep(cl, idx, prof, "top", st.tile_m); acc.add(f"{sname}:top", p, uv, ix, meta_top)
-            meta_lip = {"style": sname, "part": "lip", "surface": st.lip_surface, "a": st.lip_color_a, "b": st.lip_color_b, "tile": max(0.5, st.tile_m / 2), "rough": st.roughness}
+            meta_lip = {"style": sname, "part": "lip", "surface": st.lip_surface, "pack": st.lip_pack, "a": st.lip_color_a, "b": st.lip_color_b, "tile": max(0.5, st.tile_m / 2), "rough": st.roughness}
             for prof in ([(-1, 0.0, 0.0), (-1, lip, 0.0)], [(1, -lip, 0.0), (1, 0.0, 0.0)]):
                 p, uv, ix = sweep(cl, idx, prof, "top", meta_lip["tile"]); acc.add(f"{sname}:lip", p, uv, ix, meta_lip)
         else:
             p, uv, ix = sweep(cl, idx, [(-1, 0.0, 0.0), (1, 0.0, 0.0)], "top", st.tile_m); acc.add(f"{sname}:top", p, uv, ix, meta_top)
         if d > 0.01:
-            meta_w = {"style": sname, "part": "wall", "surface": st.wall_surface, "a": st.wall_color_a, "b": st.wall_color_b, "tile": st.tile_m, "rough": st.roughness}
+            meta_w = {"style": sname, "part": "wall", "surface": st.wall_surface, "pack": st.wall_pack, "a": st.wall_color_a, "b": st.wall_color_b, "tile": st.tile_m, "rough": st.roughness}
             for prof, mode in (([(1, 0.0, 0.0), (1, 0.0, -d)], "side"), ([(1, 0.0, -d), (-1, 0.0, -d)], "top"), ([(-1, 0.0, -d), (-1, 0.0, 0.0)], "side")):
                 p, uv, ix = sweep(cl, idx, prof, mode, st.tile_m); acc.add(f"{sname}:wall", p, uv, ix, meta_w)
             if i0 == 0 or not cl["solid"][i0 - 1]:

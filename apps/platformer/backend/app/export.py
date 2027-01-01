@@ -6,7 +6,7 @@ import numpy as np
 import trimesh
 from trimesh.visual import TextureVisuals
 from trimesh.visual.material import PBRMaterial
-from . import build as build_mod, textures
+from . import build as build_mod, packs, textures
 from .schemas import Stage
 
 ROOT = "World_Game/platformer"
@@ -16,8 +16,35 @@ def _hex_rgb(h: str):
     return tuple(int(h[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
 
 
+def _pack_maps(ref):
+    """(albedo, normal, metallicRoughness) من حزمة CC0 المنزَّلة، أو None إن لم تتوفر (فتعود الخامة الإجرائية)."""
+    from PIL import Image
+    alb = packs.find(ref, "albedo")
+    if not alb:
+        return None
+    nor, rgh = packs.find(ref, "normal"), packs.find(ref, "rough")
+    a = Image.open(alb).convert("RGB")
+    n = Image.open(nor).convert("RGB") if nor else None
+    mr = None
+    if rgh:                                   # glTF: G = roughness, B = metallic
+        r = Image.open(rgh).convert("L").resize(a.size)
+        z = Image.new("L", a.size, 0)
+        mr = Image.merge("RGB", (z, r, z))
+    return a, n, mr
+
+
 def _mat(meta: dict) -> PBRMaterial:
     alpha = float(meta.get("alpha", 1.0))
+    pm = _pack_maps(meta.get("pack"))
+    if pm:
+        kw = dict(baseColorTexture=pm[0], roughnessFactor=1.0 if pm[2] else float(meta["rough"]), metallicFactor=0.0, doubleSided=False, name=f'TF_{meta["style"]}_{meta["part"]}')
+        if pm[1]:
+            kw["normalTexture"] = pm[1]
+        if pm[2]:
+            kw["metallicRoughnessTexture"] = pm[2]
+        if alpha < 0.999:
+            kw.update(alphaMode="BLEND", baseColorFactor=[1, 1, 1, alpha])
+        return PBRMaterial(**kw)
     kw = dict(baseColorTexture=textures.image(meta["surface"], meta["a"], meta["b"]), roughnessFactor=float(meta["rough"]), metallicFactor=0.6 if meta["surface"] == "metal" else 0.0,
               doubleSided=False, name=f'TF_{meta["style"]}_{meta["part"]}')
     if alpha < 0.999:

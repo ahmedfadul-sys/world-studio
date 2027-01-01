@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { applyTheme, autoBridges, toPoints, download, exportZip, fetchPreview, fetchSample, fetchSampleSpline, fetchThemes, textureUrl } from "./api";
+import { applyTheme, autoBridges, toPoints, download, exportZip, fetchPreview, fetchSample, fetchSampleSpline, fetchThemes, textureUrl, texFetch, texSearch, type TexHit } from "./api";
 import PlanEditor from "./PlanEditor";
 import PlanView from "./PlanView";
 import Viewport3D, { type Mode, type ViewApi } from "./Viewport3D";
@@ -271,16 +271,19 @@ export default function App() {
             {style && <>
               <h3>سطح المسار</h3>
               <SurfacePick value={style.surface} a={style.color_a} b={style.color_b} onChange={(v) => setStyle({ surface: v })} />
+              <PackPick value={style.pack} onChange={(pack) => setStyle({ pack })} />
               <Col label="اللون الأول" value={style.color_a} onChange={(v) => setStyle({ color_a: v })} /><Col label="اللون الثاني" value={style.color_b} onChange={(v) => setStyle({ color_b: v })} />
               <Field label="حجم تكرار الخامة (م)"><Num value={style.tile_m} min={0.25} max={40} step={0.25} onChange={(v) => setStyle({ tile_m: v })} /></Field>
               <Field label="خشونة"><Num value={style.roughness} min={0} max={1} step={0.05} onChange={(v) => setStyle({ roughness: v })} /></Field>
               <h3>الحافة (عشب/حجر على الجانبين)</h3>
               <Field label="عرض الحافة (م، 0 = بلا)"><Num value={style.lip_width_m} min={0} max={6} step={0.1} onChange={(v) => setStyle({ lip_width_m: v })} /></Field>
               <SurfacePick value={style.lip_surface} a={style.lip_color_a} b={style.lip_color_b} onChange={(v) => setStyle({ lip_surface: v })} />
+              <PackPick value={style.lip_pack} onChange={(lip_pack) => setStyle({ lip_pack })} />
               <Col label="لون الحافة 1" value={style.lip_color_a} onChange={(v) => setStyle({ lip_color_a: v })} /><Col label="لون الحافة 2" value={style.lip_color_b} onChange={(v) => setStyle({ lip_color_b: v })} />
               <h3>الجدار الجانبي (سُمك الأرض)</h3>
               <Field label="العمق تحت السطح (م)"><Num value={style.wall_depth_m} min={0} max={40} step={0.5} onChange={(v) => setStyle({ wall_depth_m: v })} /></Field>
               <SurfacePick value={style.wall_surface} a={style.wall_color_a} b={style.wall_color_b} onChange={(v) => setStyle({ wall_surface: v })} />
+              <PackPick value={style.wall_pack} onChange={(wall_pack) => setStyle({ wall_pack })} />
               <Col label="لون الجدار 1" value={style.wall_color_a} onChange={(v) => setStyle({ wall_color_a: v })} /><Col label="لون الجدار 2" value={style.wall_color_b} onChange={(v) => setStyle({ wall_color_b: v })} />
               <h3>سياج</h3>
               <Field label="ارتفاع السياج (م، 0 = بلا)"><Num value={style.rail_height_m} min={0} max={6} step={0.1} onChange={(v) => setStyle({ rail_height_m: v })} /></Field>
@@ -305,6 +308,7 @@ export default function App() {
             <Field label="النوع"><Sel value={stage.ground.kind} onChange={(v) => edit((s) => { s.ground.kind = v; })} options={[["none", "بلا"], ["ground", "أرض"], ["sea", "بحر"]]} /></Field>
             {stage.ground.kind !== "none" && <>
               <SurfacePick value={stage.ground.surface} a={stage.ground.color_a} b={stage.ground.color_b} onChange={(v) => edit((s) => { s.ground.surface = v; })} />
+              <PackPick value={stage.ground.pack} onChange={(pack) => edit((s) => { s.ground.pack = pack; })} />
               <Col label="اللون 1" value={stage.ground.color_a} onChange={(v) => edit((s) => { s.ground.color_a = v; })} /><Col label="اللون 2" value={stage.ground.color_b} onChange={(v) => edit((s) => { s.ground.color_b = v; })} />
               <Field label="المنسوب (م، فارغ = تلقائي)"><input type="number" step={1} value={stage.ground.level_m ?? ""} placeholder="تلقائي" onChange={(e) => edit((s) => { s.ground.level_m = e.target.value === "" ? null : parseFloat(e.target.value); })} /></Field>
               <Field label="الامتداد حول المسار (م)"><Num value={stage.ground.margin_m} min={50} max={4000} step={50} onChange={(v) => edit((s) => { s.ground.margin_m = v; })} /></Field>
@@ -422,4 +426,35 @@ export default function App() {
 
 function SurfacePick({ value, a, b, onChange }: { value: Style["surface"]; a: string; b: string; onChange: (v: Style["surface"]) => void }) {
   return <div className="surfs">{SURFACES.map((s) => <button key={s.id} className={value === s.id ? "on" : ""} title={s.label} onClick={() => onChange(s.id)}><img src={textureUrl(s.id, a, b)} alt={s.label} /><span>{s.label}</span></button>)}</div>;
+}
+
+/** خامة واقعية CC0 من Poly Haven: بحث ← تنزيل مرة واحدة إلى الكاش ← تُطبَّق في المعاينة وتُضمَّن في تصدير GLB (لون + Normal + خشونة). */
+function PackPick({ value, onChange }: { value?: string | null; onChange: (v: string | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<TexHit[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  const search = async (query: string) => {
+    setErr(""); setBusy("search");
+    try { setHits(await texSearch("polyhaven", query)); } catch (e) { setErr(String((e as Error).message)); } finally { setBusy(null); }
+  };
+  const pick = async (h: TexHit) => {
+    setErr(""); setBusy(h.id);
+    try { const r = await texFetch(h.provider, h.id); onChange(r.ref); setOpen(false); } catch (e) { setErr(String((e as Error).message)); } finally { setBusy(null); }
+  };
+  return <div className="packpick">
+    <div className="row">
+      <button onClick={() => { setOpen(!open); if (!open && !hits.length) void search(""); }}>{value ? "تغيير الخامة الواقعية" : "خامة واقعية (Poly Haven)"}</button>
+      {value && <button className="danger" onClick={() => onChange(null)}>إزالة</button>}
+    </div>
+    {value && <p className="hint">الخامة الحالية: {value.replace("cc0:polyhaven/", "")}</p>}
+    {open && <div className="packbox">
+      <div className="row"><input value={q} placeholder="مثال: rock, grass, wood, brick" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void search(q)} /><button onClick={() => void search(q)}>بحث</button></div>
+      {busy === "search" && <p className="hint">جارٍ البحث…</p>}
+      {err && <p className="hint" style={{ color: "#e5484d" }}>{err}</p>}
+      <div className="surfs">{hits.map((h) => <button key={h.id} title={h.name} disabled={busy !== null} onClick={() => void pick(h)}>{h.thumb && <img src={h.thumb} alt={h.name} />}<span>{busy === h.id ? "…" : h.name}</span></button>)}</div>
+      <p className="hint">CC0 — تُنزَّل مرة واحدة وتعمل بعدها أوفلاين.</p>
+    </div>}
+  </div>;
 }

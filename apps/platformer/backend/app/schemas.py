@@ -1,12 +1,15 @@
 """نموذج بيانات مرحلة المنصات: مسار من قطع (مستقيم/قوس/منحدر/حلقة/فجوة) + أنماط سطح + خلفية + علامات."""
 from __future__ import annotations
 import re
-from typing import Literal
+from typing import Annotated, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 Hex = str
 SURFACES = ("checker", "stripes", "grass", "stone", "sand", "wood", "metal", "ice", "plain")
 DECOR_KINDS = ("tree", "palm", "bush", "rock", "mountain", "hill", "cloud", "pillar")
+
+
+Pack = Annotated[Optional[str], Field(default=None, pattern=r"^cc0:[a-z0-9]+/[A-Za-z0-9_\-]{1,80}$")]
 
 
 def _hex(v: str) -> str:
@@ -19,12 +22,15 @@ class Style(BaseModel):
     surface: Literal["checker", "stripes", "grass", "stone", "sand", "wood", "metal", "ice", "plain"] = "checker"
     color_a: Hex = "#7a4a24"
     color_b: Hex = "#c79a5b"
+    pack: Pack = None                                      # خامة واقعية CC0 (Poly Haven) بدل الإجرائية
     tile_m: float = Field(2.0, ge=0.25, le=40)
     lip_width_m: float = Field(0.7, ge=0, le=6)           # حافة عشب/حجر على جانبي السطح
     lip_surface: Literal["checker", "stripes", "grass", "stone", "sand", "wood", "metal", "ice", "plain"] = "grass"
+    lip_pack: Pack = None
     lip_color_a: Hex = "#3f9a2e"
     lip_color_b: Hex = "#62c04a"
     wall_surface: Literal["checker", "stripes", "grass", "stone", "sand", "wood", "metal", "ice", "plain"] = "checker"
+    wall_pack: Pack = None
     wall_color_a: Hex = "#5a3519"
     wall_color_b: Hex = "#7d5128"
     wall_depth_m: float = Field(3.0, ge=0, le=40)          # سُمك الأرض تحت السطح (الجدار الجانبي)
@@ -126,6 +132,7 @@ class Ground(BaseModel):
     surface: Literal["checker", "stripes", "grass", "stone", "sand", "wood", "metal", "ice", "plain"] = "plain"
     color_a: Hex = "#1f78b4"
     color_b: Hex = "#3b9ad0"
+    pack: Pack = None
     tile_m: float = Field(8.0, ge=0.5, le=200)
     level_m: float | None = None                           # None = تلقائي (تحت أخفض نقطة في المسار)
     margin_m: float = Field(1000, ge=50, le=4000)

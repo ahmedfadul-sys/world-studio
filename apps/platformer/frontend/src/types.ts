@@ -9,6 +9,7 @@ export const KIND_ICON: Record<PieceKind, string> = { straight: "▬", arc: "◜
 
 export interface Style {
   surface: Surface; color_a: string; color_b: string; tile_m: number;
+  pack?: string | null; lip_pack?: string | null; wall_pack?: string | null;
   lip_width_m: number; lip_surface: Surface; lip_color_a: string; lip_color_b: string;
   wall_surface: Surface; wall_color_a: string; wall_color_b: string; wall_depth_m: number;
   rail_height_m: number; rail_color: string; roughness: number;
@@ -49,11 +50,11 @@ export interface DecorLayer {
   id: string; kind: DecorKind; side: "both" | "left" | "right" | "around"; dist_min_m: number; dist_max_m: number; count: number; height_m: number;
   size_min: number; size_max: number; color: string; color2: string; anchor: "ground" | "track" | "sky"; y_offset_m: number; seed: number;
 }
-export interface Ground { kind: "none" | "ground" | "sea"; surface: Surface; color_a: string; color_b: string; tile_m: number; level_m: number | null; margin_m: number; alpha: number }
+export interface Ground { kind: "none" | "ground" | "sea"; surface: Surface; pack?: string | null; color_a: string; color_b: string; tile_m: number; level_m: number | null; margin_m: number; alpha: number }
 export interface Sky { top: string; horizon: string; fog_color: string; fog_density: number; sun_elevation_deg: number; sun_azimuth_deg: number; sun_color: string; sun_energy: number; ambient: number }
 export interface Stage { name: string; mode: "pieces" | "spline"; points: Point[]; closed: boolean; pieces: Piece[]; styles: Record<string, Style>; markers: Marker[]; zones: Zone[]; decor: DecorLayer[]; ground: Ground; sky: Sky }
 
-export interface MatPayload { key: string; meta: { style: string; part: string; surface: Surface; a: string; b: string; tile: number; rough: number; alpha?: number }; pos: string; normal: string; uv: string; idx: string; n: number; tris: number }
+export interface MatPayload { key: string; meta: { style: string; part: string; surface: Surface; pack?: string | null; a: string; b: string; tile: number; rough: number; alpha?: number }; pos: string; normal: string; uv: string; idx: string; n: number; tris: number }
 export interface DecorPayload { id: string; kind: DecorKind; pos: string; color: string; idx: string; n: number; count: number }
 export interface Samples { pos: number[][]; f: number[][]; u: number[][]; r: number[][]; width: number[]; piece: number[]; t: number[]; s: number[]; solid: boolean[] }
 export interface MarkerWorld { id: string; kind: MarkerKind; label: string; piece: string; pos: number[]; forward: number[]; up: number[] }
