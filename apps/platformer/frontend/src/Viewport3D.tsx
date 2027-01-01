@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { textureUrl } from "./api";
+import { packUrl, textureUrl } from "./api";
 import { MARKER_COLOR, ZONE_COLOR, type Preview, type Stage } from "./types";
 
 const b64 = (s: string) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
@@ -157,7 +157,7 @@ export default function Viewport3D({ preview, stage, selIndex, mode, apiRef, onS
     const st = S.current; if (!st || !preview) return;
     st.preview = preview;
     const g: THREE.Group = st.content;
-    g.traverse((o: any) => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m: any) => { m.map?.dispose(); m.dispose(); }); } });
+    g.traverse((o: any) => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m: any) => { m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.dispose(); }); } });
     g.clear();
     const loader = new THREE.TextureLoader();
     for (const m of preview.materials) {
@@ -167,6 +167,12 @@ export default function Viewport3D({ preview, stage, selIndex, mode, apiRef, onS
       const tex = loader.load(textureUrl(m.meta.surface, m.meta.a, m.meta.b)); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
       const sea = m.meta.part === "sea";
       const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: m.meta.rough, metalness: m.meta.surface === "metal" ? 0.5 : 0, transparent: (m.meta.alpha ?? 1) < 1, opacity: m.meta.alpha ?? 1 });
+      if (m.meta.pack) {                                  // خامة واقعية CC0: لون + Normal + خشونة (وإن لم تكن منزَّلة تبقى الإجرائية)
+        const rep = (x: THREE.Texture, srgb: boolean) => { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 8; if (srgb) x.colorSpace = THREE.SRGBColorSpace; return x; };
+        loader.load(packUrl(m.meta.pack, "albedo"), (x) => { mat.map = rep(x, true); mat.needsUpdate = true; }, undefined, () => { /* بلا خامة: نُبقي الإجرائية */ });
+        loader.load(packUrl(m.meta.pack, "normal"), (x) => { mat.normalMap = rep(x, false); mat.needsUpdate = true; });
+        loader.load(packUrl(m.meta.pack, "rough"), (x) => { mat.roughnessMap = rep(x, false); mat.roughness = 1; mat.needsUpdate = true; });
+      }
       const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = !sea && m.key !== "ground"; mesh.receiveShadow = true; g.add(mesh);
     }
     for (const d of preview.decor) {
