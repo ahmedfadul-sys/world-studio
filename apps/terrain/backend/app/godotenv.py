@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 from typing import Optional
 
+from . import realism
+
 ROOT = "World_Game"
 
 # أوضاع الجودة: renderer (طريقة الرسم)، ظلال الشمس، تأثيرات الشاشة. «منخفض» = Compatibility (أخف ما يعمل على أقدم الأجهزة).
@@ -92,17 +94,19 @@ def scene_parts(lt: dict, size_max_m: float) -> dict:
     elif prof["fog"]:
         dens = max(0.00005, min(0.0015, 1.5 / max(size_max_m, 1000.0)))
         env += ["fog_enabled = true", "fog_light_color = Color(0.62, 0.70, 0.78, 1)", f"fog_density = {dens:.6f}", "fog_sky_affect = 0.15", "fog_aerial_perspective = 0.25"]
-    if prof["ssao"]:
-        env.append("ssao_enabled = true")
-    if prof["glow"]:
-        env += ["glow_enabled = true", "glow_intensity = 0.5"]
+    q = lt["quality"]
+    mood_env = [x for x in env if lt.get("mood") and x.split(" = ")[0] in ("fog_enabled", "fog_density", "fog_light_color", "fog_sky_affect", "fog_aerial_perspective", "volumetric_fog_enabled", "volumetric_fog_density", "volumetric_fog_albedo", "volumetric_fog_length", "volumetric_fog_sky_affect", "ambient_light_color", "ambient_light_sky_contribution", "ambient_light_source")]
+    env = realism.merge_env(env, q, size_max_m, mood_env)
     sub.append("\n".join(env) + "\n")
+    cam = realism.camera_sub(q)
+    if cam:
+        sub.append(cam)
     rows = ", ".join(f"{v:.5f}" for v in sun_rows(lt["az"], lt["el"]))
     shadows = bool(lt["has_sun"] and lt["el"] > 2.0)
     sun = [f"transform = Transform3D({rows}, 0, 0, 0)", f"light_color = {_col(lt['color'])}", f"light_energy = {lt['energy']:.3f}"]
     if shadows:
-        sun += ["shadow_enabled = true", f"directional_shadow_mode = {prof['shadow_mode']}", f"directional_shadow_max_distance = {prof['shadow_dist']:.1f}"]
-    return {"ext": "\n".join(ext), "sub": "\n".join(sub), "sun": "\n".join(sun), "n": len(ext) + len(sub)}
+        sun += ["shadow_enabled = true", f"directional_shadow_mode = {prof['shadow_mode']}", f"directional_shadow_max_distance = {prof['shadow_dist']:.1f}"] + realism.sun_lines(q)
+    return {"ext": "\n".join(ext), "sub": "\n".join(sub), "sun": "\n".join(sun), "n": len(ext) + len(sub), "cam_line": 'camera_attributes = SubResource("cam")\n' if cam else ""}
 
 
 FLY_GD = '''extends Camera3D

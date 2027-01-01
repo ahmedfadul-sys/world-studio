@@ -6,7 +6,7 @@
 from __future__ import annotations
 import json, math, re, zipfile
 from typing import Callable
-from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod, terrainmat, materials as materials_mod, weather as weather_mod, audio as audio_mod
+from . import glb as glb_mod, godotenv, hdri as hdri_mod, models as models_mod, scatterdata, wind as wind_mod, waterfx, naturegd, moods as moods_mod, terrainmat, realism, materials as materials_mod, weather as weather_mod, audio as audio_mod
 
 ROOT = "World_Game"
 
@@ -32,6 +32,14 @@ func _ready() -> void:
 		tp.set_script(load(tpbr_path))
 		add_child(tp)
 		tp.call("setup", self, base, base.get_base_dir())
+	# واقعية إضافية: ظلال ناعمة، تصفية مائلة، TAA، إزالة الحزوز (tools/realism.gd).
+	var real_path := base.get_base_dir() + "/tools/realism.gd"
+	if ResourceLoader.exists(real_path):
+		var rz := Node.new()
+		rz.name = "Realism"
+		rz.set_script(load(real_path))
+		add_child(rz)
+		rz.call("setup", self)
 	# شادر الماء (عمق + انكسار + رغوة) على أسطح TF_Water.
 	var water_path := base.get_base_dir() + "/tools/water_setup.gd"
 	if ResourceLoader.exists(water_path):
@@ -146,6 +154,7 @@ metadata/size_m = Vector2({size_x:.3f}, {size_z:.3f})
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("env")
+{parts["cam_line"]}
 
 [node name="Markers" type="Node3D" parent="."]
 
@@ -245,6 +254,8 @@ def export_levels(project, out_path: str, resolution: int = 513, tex_px: int = 2
             meta.append(info)
         # لا project.godot ولا كاميرا نشطة: المجلد يُدمج في لعبتك مباشرة. كاميرا الطيران اختيارية للمعاينة فقط.
         z.writestr(f"{ROOT}/tools/nature_loader.gd", naturegd.NATURE_GD)
+        z.writestr(f"{ROOT}/tools/realism.gd", realism.realism_gd(project.lighting.quality))
+        z.writestr(f"{ROOT}/realism.json", json.dumps(realism.report(project.lighting.quality), ensure_ascii=False, indent=1))
         if pbr_shared:
             z.writestr(f"{ROOT}/tools/terrain_pbr.gd", terrainmat.SETUP_GD)
             for rel, blob in pbr_shared.items():

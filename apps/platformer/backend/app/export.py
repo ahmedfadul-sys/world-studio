@@ -235,14 +235,16 @@ def tscn(stage: Stage, has_bg: bool, start: dict | None, markers: list[dict], si
             "sun_angle_max = 25.0", "",
             '[sub_resource type="Sky" id="sky"]', 'sky_material = SubResource("sky_mat")', "",
             '[sub_resource type="Environment" id="env"]', "background_mode = 2", 'sky = SubResource("sky")', "ambient_light_source = 3", f"ambient_light_energy = {sk.ambient:.3f}",
-            "reflected_light_source = 2", "tonemap_mode = 2", "fog_enabled = true", f"fog_light_color = {_col(sk.fog_color)}", f"fog_density = {sk.fog_density:.6f}", "fog_sky_affect = 0.4", "",
+            "reflected_light_source = 2", "tonemap_mode = 3", "adjustment_enabled = true", "adjustment_contrast = 1.06", "adjustment_saturation = 1.08",
+            "glow_enabled = true", "glow_intensity = 0.5", "glow_hdr_threshold = 1.15", "glow_blend_mode = 2",
+            "ssao_enabled = true", "ssao_radius = 2.0", "ssao_intensity = 2.0", "ssao_light_affect = 0.15", "fog_sun_scatter = 0.15", "fog_enabled = true", f"fog_light_color = {_col(sk.fog_color)}", f"fog_density = {sk.fog_density:.6f}", "fog_sky_affect = 0.4", "",
             *zsubs,
             f'[node name="{name}" type="Node3D"]', 'script = ExtResource("2_script")', "",
             '[node name="Track" parent="." instance=ExtResource("1_track")]', ""]
     if has_bg:
         out += ['[node name="Background" parent="." instance=ExtResource("3_bg")]', ""]
     out += ['[node name="Sun" type="DirectionalLight3D" parent="."]', f"transform = Transform3D({rows}, 0, 0, 0)", f"light_color = {_col(sk.sun_color)}", f"light_energy = {sk.sun_energy:.3f}",
-            "shadow_enabled = true", f"directional_shadow_max_distance = {min(400.0, max(80.0, size_m)):.0f}", "",
+            "shadow_enabled = true", "directional_shadow_blend_splits = true", "shadow_bias = 0.04", "shadow_normal_bias = 1.4", "shadow_blur = 1.2", "light_angular_distance = 0.5", f"directional_shadow_max_distance = {min(400.0, max(80.0, size_m)):.0f}", "",
             '[node name="WorldEnvironment" type="WorldEnvironment" parent="."]', 'environment = SubResource("env")', "",
             '[node name="Markers" type="Node3D" parent="."]', ""]
     for m in markers:
